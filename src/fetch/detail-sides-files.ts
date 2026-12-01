@@ -246,13 +246,14 @@ export async function fetchPrDevelopment(
         kind: item?.kind || '',
       });
     }
+    const webOrigin = String(ctx?.webOrigin || 'https://github.com').replace(/\/+$/, '');
     for (const raw of linkedIssues) {
       const num = Number(raw);
       if (!Number.isFinite(num) || num <= 0 || byNum.has(num)) continue;
       byNum.set(num, {
         number: num,
         title: '',
-        url: `https://github.com/${o}/${r}/issues/${num}`,
+        url: `${webOrigin}/${o}/${r}/issues/${num}`,
         state: '',
         source: 'body',
         kind: '',
@@ -271,7 +272,8 @@ export async function fetchPrDevelopment(
         r,
         needTitles,
         fetchImpl,
-        token
+        token,
+        ctx
       );
       if (summaries && summaries.size) {
         developmentIssues = developmentIssues.map((item) => {

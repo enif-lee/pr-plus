@@ -409,9 +409,10 @@ export async function replyToReviewComment(
   body: any,
   fetchImpl: any,
   token: any,
-  opts: any = {}
+  opts: any = {},
+  ctxArg: any = null
 ) {
-  const ctx = normalizeApiCtx(opts?.ctx);
+  const ctx = normalizeApiCtx(ctxArg ?? opts?.ctx);
   const text = String(body || '').trim();
   if (!text) throw new Error('Reply body is required');
   const parentId = Number(commentId);
@@ -447,7 +448,8 @@ export async function replyToReviewComment(
         createIfMissing: Boolean(createIfMissing),
       },
       fetchImpl,
-      token
+      token,
+      ctx
     );
     if (!pending?.node_id && !threadNodeId) return null;
 
@@ -459,7 +461,8 @@ export async function replyToReviewComment(
           text,
           fetchImpl,
           token,
-          fallback
+          fallback,
+          ctx
         );
         return {
           ...raw,
@@ -481,7 +484,8 @@ export async function replyToReviewComment(
       fetchImpl,
       token,
       parentNodeId,
-      n
+      n,
+      ctx
     );
     if (!parentNodeId) {
       throw new Error(
@@ -495,7 +499,8 @@ export async function replyToReviewComment(
         text,
         fetchImpl,
         token,
-        fallback
+        fallback,
+        ctx
       );
       return { ...raw, pending: true, pendingReviewId: pending.id };
     } catch (err) {
@@ -514,7 +519,8 @@ export async function replyToReviewComment(
           n,
           { commitId: opts?.commitId || null },
           fetchImpl,
-          token
+          token,
+          ctx
         );
         next = {
           id: Number(created?.id),
@@ -531,7 +537,8 @@ export async function replyToReviewComment(
             n,
             { commitId: opts?.commitId || null, createIfMissing: false },
             fetchImpl,
-            token
+            token,
+            ctx
           );
         } else {
           throw createErr;
@@ -544,7 +551,8 @@ export async function replyToReviewComment(
         text,
         fetchImpl,
         token,
-        fallback
+        fallback,
+        ctx
       );
       return { ...raw, pending: true, pendingReviewId: next.id };
     }
@@ -567,7 +575,8 @@ export async function replyToReviewComment(
     n,
     { createIfMissing: false },
     fetchImpl,
-    token
+    token,
+    ctx
   );
   if (existingPending?.node_id) {
     const attached = await attachReplyToPending({ createIfMissing: false });
@@ -582,7 +591,8 @@ export async function replyToReviewComment(
         text,
         fetchImpl,
         token,
-        fallback
+        fallback,
+        ctx
       );
       return { ...raw, pending: false };
     } catch {
@@ -649,12 +659,12 @@ export async function updatePullState(owner: any, repo: any, pullNumber: any, st
   );
 }
 
-export async function closePullRequest(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any) {
-  return updatePullState(owner, repo, pullNumber, 'closed', fetchImpl, token);
+export async function closePullRequest(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any, ctx: any = null) {
+  return updatePullState(owner, repo, pullNumber, 'closed', fetchImpl, token, ctx);
 }
 
-export async function reopenPullRequest(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any) {
-  return updatePullState(owner, repo, pullNumber, 'open', fetchImpl, token);
+export async function reopenPullRequest(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any, ctx: any = null) {
+  return updatePullState(owner, repo, pullNumber, 'open', fetchImpl, token, ctx);
 }
 
 /**

@@ -267,9 +267,8 @@
                 : Array.isArray(page)
                   ? page
                   : [];
-            const events = Array.isArray(page?.timelineEvents)
-              ? page.timelineEvents
-              : [];
+            const hasTimelineEvents = Array.isArray(page?.timelineEvents);
+            const events = hasTimelineEvents ? page.timelineEvents : [];
             const reviews = Array.isArray(page?.reviews) ? page.reviews : null;
             try {
               for (const id of [
@@ -378,7 +377,6 @@
             };
             const patch: any = {
               comments: items,
-              replaceTimelineEvents: Boolean(replaceNewestTimeline),
               commentsMeta: {
                 ...(page?.meta && typeof page.meta === 'object'
                   ? page.meta
@@ -394,7 +392,12 @@
                 startCursor: timelineMeta.startCursor,
                 endCursor: timelineMeta.endCursor,
               },
-              timelineEvents: events,
+              ...(hasTimelineEvents
+                ? {
+                    replaceTimelineEvents: Boolean(replaceNewestTimeline),
+                    timelineEvents: events,
+                  }
+                : {}),
               timelineMeta,
             };
             if (reviews && reviews.length) {
@@ -440,6 +443,7 @@
           // - REST issue comments always (timeline window can be event-noise with
           //   0 IssueComments among last:100). Merge so Conversation never loses
           //   comments when GraphQL events paint first.
+          let restCommentsP: Promise<any> | null = null;
           if (typeof api.fetchPrTimelineItemsPage === 'function') {
             try {
               try {
@@ -465,7 +469,7 @@
                 since:
                   sortNewest && sinceWatermark ? sinceWatermark : null,
               };
-              const restCommentsP =
+              restCommentsP =
                 typeof api.fetchPrIssueComments === 'function'
                   ? api
                       .fetchPrIssueComments(owner, repo, number, { signal })
@@ -481,6 +485,8 @@
                         return null;
                       })
                   : Promise.resolve(null);
+              // Prevent unhandled rejection if GraphQL aborts before restCommentsP is awaited.
+              void restCommentsP.catch(() => {});
 
               const page = await api.fetchPrTimelineItemsPage(
                 owner,
@@ -747,13 +753,21 @@
                     ) {
                       throw err;
                     }
-                    return [];
+                    // Return null on failure so cached timelineEvents are preserved.
+                    return null;
                   })
               : Promise.resolve(null);
+          // Prevent unhandled rejection if restCommentsP rejects or !alive() returns early.
+          void eventsFetch.catch(() => {});
 
-          const page = await api.fetchPrIssueComments(owner, repo, number, {
-            signal,
-          });
+          // Reuse the already-in-flight REST comments request if GraphQL failed.
+          const prefetchedRest = restCommentsP ? await restCommentsP : null;
+          const page =
+            prefetchedRest != null
+              ? prefetchedRest
+              : await api.fetchPrIssueComments(owner, repo, number, {
+                  signal,
+                });
           if (!alive()) return null;
           const items = Array.isArray(page?.items)
             ? page.items
@@ -764,36 +778,48 @@
             failSide('comments', new Error('issue comments page missing'));
             return null;
           }
+          // Omit timelineEvents while eventsFetch is still pending so cached
+          // timelineEvents are never wiped if eventsFetch later fails.
           paintTimelinePage(
             {
               comments: items,
-              timelineEvents: pendingTimelineEvents || [],
+              ...(Array.isArray(pendingTimelineEvents)
+                ? { timelineEvents: pendingTimelineEvents }
+                : {}),
               meta: page?.meta,
               hasMore: Boolean(page?.meta?.hasMore),
             },
             'rest'
           );
-          void eventsFetch.then((events: any) => {
-            if (!Array.isArray(events) || !alive()) return;
-            pendingTimelineEvents = events;
-            const curItems = Array.isArray(
-              current.detailStore?.comments?.items
-            )
-              ? current.detailStore.comments.items
-              : Array.isArray(current.detail?.comments)
-                ? current.detail.comments
-                : items;
-            settleSide('comments', {
-              comments: curItems,
-              commentsMeta:
-                current.detailStore?.comments?.pageMeta ||
-                current.detail?.commentsMeta ||
-                null,
-              timelineEvents: events,
+          void eventsFetch
+            .then((events: any) => {
+              if (!Array.isArray(events) || !alive()) return;
+              pendingTimelineEvents = events;
+              const curItems = Array.isArray(
+                current.detailStore?.comments?.items
+              )
+                ? current.detailStore.comments.items
+                : Array.isArray(current.detail?.comments)
+                  ? current.detail.comments
+                  : items;
+              settleSide('comments', {
+                comments: curItems,
+                commentsMeta:
+                  current.detailStore?.comments?.pageMeta ||
+                  current.detail?.commentsMeta ||
+                  null,
+                replaceTimelineEvents: Boolean(replaceNewestTimeline),
+                timelineEvents: events,
+              });
+            })
+            .catch(() => {
+              /* aborted or soft-failed — keep painted comments/events */
             });
-          });
           return page;
-        })()
+        })().catch((err: any): any => {
+          failSide('comments', err);
+          return null;
+        })
       );
     }
 

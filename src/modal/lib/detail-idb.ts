@@ -301,7 +301,9 @@ export function sanitizeDetailForCache(detail: any, opts: SanitizeDetailOptions 
   const {
     _fetchTimings: _t,
     _metaSeq: _m,
+    _issueIdentityOk: _io,
     _dropPending: _dropIgnored,
+    _deletedIssueCommentIds: delIssueIdsIn,
     _deletedReviewCommentIds: delIdsIn,
     _deletedReviewBodies: delBodiesIn,
     files,
@@ -396,10 +398,22 @@ export function sanitizeDetailForCache(detail: any, opts: SanitizeDetailOptions 
     });
   }
 
+  const deletedIssueIds = new Set<string>();
+  if (delIssueIdsIn instanceof Set) {
+    for (const id of delIssueIdsIn) if (id != null) deletedIssueIds.add(String(id));
+  } else if (Array.isArray(delIssueIdsIn)) {
+    for (const id of delIssueIdsIn) if (id != null) deletedIssueIds.add(String(id));
+  }
+  const comments = Array.isArray(rest.comments)
+    ? deletedIssueIds.size
+      ? rest.comments.filter((c: any) => c && c.id != null && !deletedIssueIds.has(String(c.id)))
+      : rest.comments
+    : [];
+
   return {
     ...rest,
     files: nextFiles,
-    comments: Array.isArray(rest.comments) ? rest.comments : [],
+    comments,
     reviews: Array.isArray(rest.reviews) ? rest.reviews : [],
     reviewComments,
     reviewThreads: Array.isArray(rest.reviewThreads) ? rest.reviewThreads : [],
@@ -523,6 +537,14 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
         : null;
 
   let dbPromise: Promise<IDBDatabase> | null = null;
+  let clearEpoch = 0;
+  const keyEpochs = new Map<string, number>();
+
+  function bumpKeyEpoch(key: string): number {
+    const next = (keyEpochs.get(key) || 0) + 1;
+    keyEpochs.set(key, next);
+    return next;
+  }
 
   function getDb(): Promise<IDBDatabase | null> {
     if (!factory) return Promise.resolve(null);
@@ -537,6 +559,8 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
 
   async function get(key: string): Promise<DetailIdbRow | null> {
     if (!key) return null;
+    const cEpoch = clearEpoch;
+    const kEpoch = keyEpochs.get(key) || 0;
     const db = await getDb();
     if (!db) return null;
     const tx = db.transaction(storeName, 'readonly');
@@ -550,34 +574,68 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
       void del(key);
       return null;
     }
-    // Touch accessedAt (best-effort)
-    void touch(key, row);
+    // Touch accessedAt inside a readwrite get-then-put guarded by epoch + updatedAt
+    // so a delayed touch can never overwrite a newer set() or resurrect del()/clear().
+    void touch(key, row.updatedAt, cEpoch, kEpoch);
     return row;
   }
 
-  async function touch(key: string, row: DetailIdbRow) {
+  async function touch(
+    key: string,
+    expectedUpdatedAt: number,
+    expectedClearEpoch: number,
+    expectedKeyEpoch: number
+  ) {
     try {
+      if (
+        expectedClearEpoch !== clearEpoch ||
+        (keyEpochs.get(key) || 0) !== expectedKeyEpoch
+      ) {
+        return;
+      }
       const db = await getDb();
       if (!db) return;
-      const next = { ...row, accessedAt: now() };
+      if (
+        expectedClearEpoch !== clearEpoch ||
+        (keyEpochs.get(key) || 0) !== expectedKeyEpoch
+      ) {
+        return;
+      }
       const tx = db.transaction(storeName, 'readwrite');
-      tx.objectStore(storeName).put(next);
+      const store = tx.objectStore(storeName);
+      const getReq = store.get(key);
+      getReq.onsuccess = () => {
+        const live = getReq.result as DetailIdbRow | undefined;
+        if (
+          !live ||
+          live.value == null ||
+          live.updatedAt !== expectedUpdatedAt ||
+          live.updatedAt + maxAgeMs <= now()
+        ) {
+          return;
+        }
+        store.put({ ...live, accessedAt: now() });
+      };
       await txDone(tx);
     } catch {
       /* ignore */
     }
   }
 
-  async function set(key: string, value: unknown): Promise<void> {
+  async function set(
+    key: string,
+    value: unknown,
+    opts?: { preSanitized?: boolean }
+  ): Promise<void> {
     if (!key) return;
+    bumpKeyEpoch(key);
     const db = await getDb();
     if (!db) return;
     const t = now();
     const row: DetailIdbRow = {
       key,
-      // set() receives already-sanitized value from createPersistedDetailCache,
-      // or raw detail — auto full/slim via completeness check.
-      value: sanitizeDetailForCache(value),
+      // Skip duplicate sanitization when caller (createPersistedDetailCache) already sanitized.
+      value: opts?.preSanitized ? value : sanitizeDetailForCache(value),
       updatedAt: t,
       accessedAt: t,
     };
@@ -589,6 +647,7 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
 
   async function del(key: string): Promise<void> {
     if (!key) return;
+    bumpKeyEpoch(key);
     const db = await getDb();
     if (!db) return;
     const tx = db.transaction(storeName, 'readwrite');
@@ -597,6 +656,8 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
   }
 
   async function clear(): Promise<void> {
+    clearEpoch += 1;
+    keyEpochs.clear();
     const db = await getDb();
     if (!db) return;
     const tx = db.transaction(storeName, 'readwrite');
@@ -604,26 +665,101 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
     await txDone(tx);
   }
 
+  function walkKeyCursorSync(
+    index: IDBIndex,
+    range: IDBKeyRange | null,
+    limit: number,
+    store: IDBObjectStore,
+    onDone: () => void
+  ) {
+    let deleted = 0;
+    const req = range ? index.openKeyCursor(range) : index.openKeyCursor();
+    req.onerror = () => onDone();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor || (limit >= 0 && deleted >= limit)) {
+        onDone();
+        return;
+      }
+      store.delete(cursor.primaryKey);
+      deleted += 1;
+      cursor.continue();
+    };
+  }
+
   async function prune(db: IDBDatabase): Promise<void> {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
-    const all = (await idbReq(store.getAll())) as DetailIdbRow[];
     const t = now();
-    const keep: DetailIdbRow[] = [];
-    for (const row of all || []) {
-      if (!row || row.updatedAt + maxAgeMs <= t) {
-        store.delete(row.key);
-      } else {
-        keep.push(row);
+    const canKeyCursor =
+      typeof store.count === 'function' &&
+      typeof store.index === 'function' &&
+      typeof IDBKeyRange !== 'undefined' &&
+      typeof IDBKeyRange.upperBound === 'function';
+
+    if (canKeyCursor) {
+      let updatedIdx: IDBIndex | null = null;
+      let accessedIdx: IDBIndex | null = null;
+      try {
+        updatedIdx = store.index('updatedAt');
+        accessedIdx = store.index('accessedAt');
+      } catch {
+        updatedIdx = null;
+        accessedIdx = null;
+      }
+      if (
+        typeof updatedIdx?.openKeyCursor === 'function' &&
+        typeof accessedIdx?.openKeyCursor === 'function'
+      ) {
+        // Drive the entire prune via synchronous IDB onsuccess callbacks inside
+        // one transaction (no Promise microtask gaps → zero TransactionInactiveError,
+        // zero PR value deserialization).
+        const cutoff = t - maxAgeMs;
+        walkKeyCursorSync(
+          updatedIdx,
+          IDBKeyRange.upperBound(cutoff),
+          -1,
+          store,
+          () => {
+            const countReq = store.count();
+            countReq.onsuccess = () => {
+              const remaining = Number(countReq.result) || 0;
+              if (remaining > maxEntries && accessedIdx) {
+                walkKeyCursorSync(
+                  accessedIdx,
+                  null,
+                  remaining - maxEntries,
+                  store,
+                  () => {}
+                );
+              }
+            };
+          }
+        );
+        await txDone(tx).catch(() => {});
+        return;
       }
     }
-    if (keep.length > maxEntries) {
-      keep.sort((a, b) => (a.accessedAt || 0) - (b.accessedAt || 0));
-      const drop = keep.length - maxEntries;
-      for (let i = 0; i < drop; i++) {
-        store.delete(keep[i].key);
+
+    const allReq = store.getAll();
+    allReq.onsuccess = () => {
+      const all = (allReq.result || []) as DetailIdbRow[];
+      const keep: DetailIdbRow[] = [];
+      for (const row of all) {
+        if (!row || row.updatedAt + maxAgeMs <= t) {
+          store.delete(row.key);
+        } else {
+          keep.push(row);
+        }
       }
-    }
+      if (keep.length > maxEntries) {
+        keep.sort((a, b) => (a.accessedAt || 0) - (b.accessedAt || 0));
+        const drop = keep.length - maxEntries;
+        for (let i = 0; i < drop; i++) {
+          store.delete(keep[i].key);
+        }
+      }
+    };
     await txDone(tx).catch(() => {});
   }
 

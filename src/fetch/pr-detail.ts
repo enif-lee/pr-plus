@@ -702,6 +702,10 @@ export async function fetchPrDetail(
     /** Repo that owns the base ref (usually same as PR repo). */
     baseOwner: pr.base?.repo?.owner?.login || owner,
     baseRepo: pr.base?.repo?.name || repo,
+    repoId:
+      pr.base?.repo?.id != null && Number(pr.base.repo.id) > 0
+        ? Number(pr.base.repo.id)
+        : null,
     /** Head may be a fork — prefer head.repo when present. */
     headOwner: pr.head?.repo?.owner?.login || pr.head?.user?.login || owner,
     headRepo: pr.head?.repo?.name || repo,
@@ -869,6 +873,8 @@ export async function fetchPrDetail(
     checks,
     /** Debug: per-request ms from this fetchPrDetail call */
     _fetchTimings: timings,
+    /** True when Stage-1 GET /issues/{n} succeeded (milestone=null is authoritative). */
+    _issueIdentityOk: Boolean(issue && typeof issue === 'object'),
   };
 }
 

@@ -62,6 +62,7 @@
     featuresEnabled = false;
     try {
       (globalThis as any).PRModalHost?.setEnabled?.(false);
+      void (globalThis as any).PRModalHost?.clearDetailCache?.();
     } catch {
       /* ignore */
     }
@@ -317,24 +318,10 @@
       /* ignore */
     }
 
-    // storage.onChanged in content may not see extension local storage on all
-    // browsers — runtime message from SW is primary; also try storage watcher.
-    try {
-      (globalThis as any).PRTreeStorage?.watchGithubToken?.((token: any) => {
-        if (token) void enableFeatures();
-        else disableFeatures();
-      });
-    } catch {
-      /* ignore */
-    }
-    try {
-      (globalThis as any).PRTreeStorage?.watchExtensionPrefs?.((prefs: any) => {
-        if (prefs?.pluginEnabled === false) disableFeatures();
-        else void enableFeatures();
-      });
-    } catch {
-      /* ignore */
-    }
+    // Note: PRTreeStorage.watchGithubToken / watchExtensionPrefs subscribe to
+    // the exact same runtime messages (and watchGithubToken intentionally passes
+    // null instead of the secret). Handled directly in the listener above to
+    // avoid duplicate toggles and false disableFeatures() on token set.
     // Unpacked rebuilds leave a stale SW until reload — e2e / agents dispatch this.
     try {
       document.addEventListener('prp-reload-extension', () => {
@@ -351,6 +338,16 @@
 
   // ── First-run onboarding (pulls page, top-right) ─────────────────────
   let onboardingTour: any = null;
+  let onboardingDoneCached: boolean | null = null;
+  let onboardingChecking = false;
+  let onboardingPollTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopOnboardingPoll() {
+    if (onboardingPollTimer != null) {
+      window.clearInterval(onboardingPollTimer);
+      onboardingPollTimer = null;
+    }
+  }
 
   function isPullsListPath(pathname = window.location.pathname) {
     const path = String(pathname || '');
@@ -360,6 +357,8 @@
   }
 
   async function maybeStartOnboarding() {
+    if (onboardingDoneCached === true || onboardingChecking) return;
+    onboardingChecking = true;
     try {
       // Keep an in-progress tour alive when a PR modal opens over the list
       if (onboardingTour?.isActive?.()) return;
@@ -411,16 +410,28 @@
       };
 
       const isOnboardingDone = async () => {
+        if (onboardingDoneCached === true) return true;
+        let done = false;
         if (typeof storage?.getOnboardingCompleted === 'function') {
           try {
-            return Boolean(await storage.getOnboardingCompleted());
+            done = Boolean(await storage.getOnboardingCompleted());
+            if (done) {
+              onboardingDoneCached = true;
+              stopOnboardingPoll();
+            }
+            return done;
           } catch {
             /* fall through */
           }
         }
         try {
           const p = await getPrefs();
-          return Boolean(p?.onboardingCompleted);
+          done = Boolean(p?.onboardingCompleted);
+          if (done) {
+            onboardingDoneCached = true;
+            stopOnboardingPoll();
+          }
+          return done;
         } catch {
           // Unknown → do not block first-run forever
           return false;
@@ -429,7 +440,11 @@
       const markOnboardingDone = async () => {
         try {
           if (typeof storage?.setOnboardingCompleted === 'function') {
-            if (Boolean(await storage.setOnboardingCompleted(true))) return true;
+            if (Boolean(await storage.setOnboardingCompleted(true))) {
+              onboardingDoneCached = true;
+              stopOnboardingPoll();
+              return true;
+            }
           }
         } catch (err) {
           console.warn('[pr+] setOnboardingCompleted failed', err);
@@ -439,7 +454,11 @@
             type: 'PR_TREE_ONBOARDING_SET',
             completed: true,
           });
-          if (res?.ok && res.completed) return true;
+          if (res?.ok && res.completed) {
+            onboardingDoneCached = true;
+            stopOnboardingPoll();
+            return true;
+          }
         } catch {
           /* continue */
         }
@@ -485,11 +504,29 @@
         /* ignore */
       }
       onboardingTour = null;
+    } finally {
+      onboardingChecking = false;
     }
+  }
+
+  function startOnboardingPoll() {
+    if (onboardingDoneCached === true || onboardingPollTimer != null) return;
+    onboardingPollTimer = window.setInterval(() => {
+      if (onboardingDoneCached === true) {
+        stopOnboardingPoll();
+        return;
+      }
+      const active = onboardingTour?.isActive?.();
+      if (active) return;
+      if (isPullsListPath() && !document.getElementById('prp-onboarding')) {
+        void maybeStartOnboarding();
+      }
+    }, 2000);
   }
 
   function watchOnboardingRoute() {
     const check = () => {
+      if (onboardingDoneCached === true) return;
       void maybeStartOnboarding();
     };
     window.addEventListener('popstate', check);
@@ -497,25 +534,21 @@
     window.addEventListener('turbo:render', check);
     window.addEventListener('pjax:end', check);
     window.addEventListener('pr-tree-location', check);
-    // Soft-nav poll (same idea as tree bootstrap)
-    window.setInterval(() => {
-      const active = onboardingTour?.isActive?.();
-      if (active) return;
-      if (isPullsListPath() && !document.getElementById('prp-onboarding')) {
-        void maybeStartOnboarding();
-      }
-    }, 2000);
+    // Soft-nav poll (stopped once onboardingCompleted is observed as true)
+    startOnboardingPoll();
 
     // Popup "Start onboarding" — clear flag already done; remount tour
     try {
       chrome.runtime?.onMessage?.addListener((message: any) => {
         if (message?.type !== 'PR_TREE_ONBOARDING_RESTART') return false;
+        onboardingDoneCached = false;
         try {
           onboardingTour?.dispose?.();
         } catch {
           /* ignore */
         }
         onboardingTour = null;
+        startOnboardingPoll();
         void maybeStartOnboarding();
         return false;
       });

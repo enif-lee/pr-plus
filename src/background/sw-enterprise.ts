@@ -203,9 +203,10 @@ export async function requestEnterprisePermissions(enterpriseHosts: any) {
   const origins = new Set();
   for (const h of PRGithubEndpoints.normalizeEnterpriseWebHosts(enterpriseHosts)) {
     origins.add(`https://${h}/*`);
-    // GHE Cloud API lives on api.{webHost}
-    if (h.endsWith('.ghe.com') && !h.startsWith('api.')) {
+    // GHE Cloud API + uploads live on api.{webHost} and uploads.{webHost}
+    if (h.endsWith('.ghe.com') && !h.startsWith('api.') && !h.startsWith('uploads.')) {
       origins.add(`https://api.${h}/*`);
+      origins.add(`https://uploads.${h}/*`);
     }
   }
   const list = [...(origins as any)];

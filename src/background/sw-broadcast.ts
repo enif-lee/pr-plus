@@ -12,8 +12,26 @@ import {
   applyRateLimitStateToRlMem,
 } from './sw-rate-limit';
 import { getConnectedSites } from './sw-connected-sites';
+import { getExtensionDetailIdb } from './sw-detail-cache';
+import { listIndicatorsCache } from './sw-list-indicators-cache';
+import { viewerIdentityCache } from './sw-viewer-identity';
 
-export function broadcastToGithubTabs(message: any, includeConnected = false) {
+function mergeHosts(hosts: any, extraHosts?: string[]) {
+  const out = new Set<string>();
+  for (const h of Array.isArray(hosts) ? hosts : []) {
+    if (h) out.add(String(h));
+  }
+  for (const h of Array.isArray(extraHosts) ? extraHosts : []) {
+    if (h) out.add(String(h));
+  }
+  return [...out];
+}
+
+export function broadcastToGithubTabs(
+  message: any,
+  includeConnected = false,
+  extraHosts?: string[]
+) {
   // Notify extension pages / open content scripts without sending secrets.
   // sendMessage may not return a Promise on all runtimes — never assume .catch.
   try {
@@ -28,7 +46,10 @@ export function broadcastToGithubTabs(message: any, includeConnected = false) {
       registeredEnterpriseHosts(),
       includeConnected ? getConnectedSites().catch((): null => null) : null,
     ]).then(([hosts, sites]): void => {
-      const url = [...githubTabUrlPatterns(hosts), ...(sites?.origins || [])];
+      const url = [
+        ...githubTabUrlPatterns(mergeHosts(hosts, extraHosts)),
+        ...(sites?.origins || []),
+      ];
       chrome.tabs.query({ url }, (tabs: any): void => {
         void chrome.runtime.lastError;
         for (const tab of tabs || []) {
@@ -61,7 +82,7 @@ export function broadcastPrefsChanged(prefs: any) {
  * Durable rows live in the service-worker IndexedDB, not page origin.
  * @returns {Promise<{ tabs: number, cleared: number, failed: number }>}
  */
-export function clearDetailCacheOnGithubTabs() {
+export function clearDetailCacheOnGithubTabs(extraHosts?: string[]) {
   return new Promise((resolve) => {
     try {
       Promise.all([
@@ -69,7 +90,7 @@ export function clearDetailCacheOnGithubTabs() {
         getConnectedSites().catch(() => ({ origins: [] as string[] })),
       ]).then(([hosts, sites]): void => {
         const url = [
-          ...githubTabUrlPatterns(hosts),
+          ...githubTabUrlPatterns(mergeHosts(hosts, extraHosts)),
           ...((sites && sites.origins) || []),
         ];
         chrome.tabs.query({ url }, (tabs: any) => {
@@ -115,14 +136,71 @@ export function clearDetailCacheOnGithubTabs() {
   });
 }
 
+/**
+ * Wipe durable PR detail IDB, list indicator cache, viewer identity cache,
+ * and open-tab memory SWR whenever credentials or host accounts change so
+ * private data cannot leak across accounts or persist after sign-out.
+ */
+export async function clearAuthBoundCaches(extraHosts?: string[]) {
+  try {
+    await getExtensionDetailIdb().clear();
+  } catch {
+    /* ignore */
+  }
+  try {
+    await listIndicatorsCache.clear();
+  } catch {
+    /* ignore */
+  }
+  try {
+    await viewerIdentityCache.clear();
+  } catch {
+    /* ignore */
+  }
+  try {
+    PRTreeFetch?.clearRepoNumericIdCache?.();
+  } catch {
+    /* ignore */
+  }
+  try {
+    await clearDetailCacheOnGithubTabs(extraHosts);
+  } catch {
+    /* ignore */
+  }
+}
+
+function hostsFromAccountsRaw(raw: any): string[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.accounts)
+      ? raw.accounts
+      : [];
+  const out: string[] = [];
+  for (const a of list) {
+    if (a?.host) out.push(String(a.host));
+  }
+  return out;
+}
+
 chrome.storage.onChanged.addListener((changes: any, areaName: any) => {
   if (areaName !== 'local') return;
   if (changes[PRTreeStorage.TOKEN_KEY]) {
+    void clearAuthBoundCaches();
     broadcastTokenChanged();
   }
   if (changes[PRTreeStorage.HOST_ACCOUNTS_KEY]) {
-    broadcastToGithubTabs({ type: MSG.HOST_ACCOUNTS_CHANGED });
-    broadcastTokenChanged();
+    // Include previously-registered Enterprise hosts so open tabs on a just-
+    // removed host still receive cache-clear and token/account-changed events.
+    const prevHosts = hostsFromAccountsRaw(
+      changes[PRTreeStorage.HOST_ACCOUNTS_KEY]?.oldValue
+    );
+    void clearAuthBoundCaches(prevHosts);
+    broadcastToGithubTabs({ type: MSG.HOST_ACCOUNTS_CHANGED }, false, prevHosts);
+    if (prevHosts.length) {
+      broadcastToGithubTabs({ type: MSG.TOKEN_CHANGED }, false, prevHosts);
+    } else {
+      broadcastTokenChanged();
+    }
     void registeredEnterpriseHosts().then((hosts) =>
       syncEnterpriseContentScripts(hosts)
     );

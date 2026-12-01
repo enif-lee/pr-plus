@@ -13,14 +13,24 @@ import {
 /** Optional durable store (IndexedDB adapter). */
 export type DetailIdbLike = {
   get: (key: string) => Promise<{ value?: unknown; updatedAt?: number } | null>;
-  set: (key: string, value: unknown) => Promise<void>;
+  set: (
+    key: string,
+    value: unknown,
+    opts?: { preSanitized?: boolean }
+  ) => Promise<void>;
   delete: (key: string) => Promise<void>;
   clear: () => Promise<void>;
 };
 
 function stripEphemeral(detail: any) {
   if (!detail || typeof detail !== 'object') return detail;
-  const { _fetchTimings: _t, _metaSeq: _m, _dropPending: _d, ...rest } = detail;
+  const {
+    _fetchTimings: _t,
+    _metaSeq: _m,
+    _dropPending: _d,
+    _issueIdentityOk: _i,
+    ...rest
+  } = detail;
   return rest;
 }
 
@@ -166,7 +176,7 @@ export function createPersistedDetailCache(options: any = {}) {
       const full = isDetailCompleteForFullCache(value);
       const durable = sanitizeForIdb(value, { full });
       void Promise.resolve()
-        .then(() => idb!.set(key, durable))
+        .then(() => idb!.set(key, durable, { preSanitized: true }))
         .catch(() => {
           /* IDB full / private mode — memory still works */
         });

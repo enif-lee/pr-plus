@@ -41,8 +41,8 @@ export function buildAttachmentMarkdown(
   const video =
     opts.isVideo != null
       ? Boolean(opts.isVideo)
-      : /\.(mov|mp4)$/i.test(name);
-  // GitHub's native comment uploader stores MP4/MOV attachments as a bare
+      : /\.(mov|mp4|webm)$/i.test(name);
+  // GitHub's native comment uploader stores MP4/MOV/WebM attachments as a bare
   // user-attachments URL; its markdown renderer recognizes that exact form.
   if (video) return `\n${href}\n`;
   const image =
@@ -98,9 +98,11 @@ export function guessContentType(fileName: string, fileType?: string): string {
 }
 
 export function isGithubVideoAttachment(fileName: unknown, contentType?: unknown): boolean {
-  const type = String(contentType || '').toLowerCase();
-  if (type === 'video/mp4' || type === 'video/quicktime') return true;
-  return /\.(mov|mp4)$/i.test(String(fileName || ''));
+  const type = String(contentType || '').toLowerCase().split(';')[0].trim();
+  if (type === 'video/mp4' || type === 'video/quicktime' || type === 'video/webm') {
+    return true;
+  }
+  return /\.(mov|mp4|webm)$/i.test(String(fileName || ''));
 }
 
 /** Comment-box images (incl. clipboard screenshots with only a MIME type). */
@@ -110,7 +112,66 @@ export function isGithubImageAttachment(fileName: unknown, contentType?: unknown
   return /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i.test(String(fileName || ''));
 }
 
-/** Native GitHub comment assets (session upload), not Contents API commits. */
+const DIRECT_USER_ASSET_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/svg+xml',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+]);
+
+/**
+ * True when the file's media type is accepted by GitHub's direct token-auth
+ * `POST https://uploads.github.com/user-attachments/assets` endpoint.
+ */
+export function isGithubUserAssetApiSupported(
+  fileName: unknown,
+  contentType?: unknown
+): boolean {
+  const guessed = guessContentType(
+    String(fileName || ''),
+    typeof contentType === 'string' ? contentType : undefined
+  )
+    .toLowerCase()
+    .split(';')[0]
+    .trim();
+  return DIRECT_USER_ASSET_MIMES.has(guessed);
+}
+
+/**
+ * Matches github.com, *.ghe.com, or an expected same-origin (e.g. GHES)
+ * `/user-attachments/assets/<uuid>` URL.
+ */
+export function isGithubUserAssetUrl(href: unknown, expectedOrigin?: unknown): boolean {
+  const raw = String(href || '').trim();
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    if (!/^\/user-attachments\/assets\/[A-Za-z0-9-]+$/.test(parsed.pathname)) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'github.com' ||
+      /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/.test(host)
+    ) {
+      return true;
+    }
+    if (expectedOrigin) {
+      const exp = new URL(String(expectedOrigin));
+      return exp.protocol === 'https:' && parsed.origin.toLowerCase() === exp.origin.toLowerCase();
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Native GitHub comment assets (direct upload API / session upload), not Contents API commits. */
 export function usesGithubCommentAttachment(
   fileName: unknown,
   contentType?: unknown
@@ -245,7 +306,11 @@ export async function uploadGithubCommentAttachment(
   const href = String(
     completed?.href || uploaded?.href || policy.asset?.href || ''
   ).trim();
-  if (!/^https:\/\/github\.com\/user-attachments\/assets\/[A-Za-z0-9-]+$/.test(href)) {
+  const pageOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : undefined;
+  if (!isGithubUserAssetUrl(href, pageOrigin)) {
     throw new Error('GitHub returned an invalid attachment URL');
   }
   return href;

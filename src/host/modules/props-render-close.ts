@@ -297,7 +297,10 @@
         ? [...ac.signal.__prpRequestIds]
         : [];
       if ((globalThis as any).PRTreeFetch?.cancelFetches) {
-        void (globalThis as any).PRTreeFetch.cancelFetches(ids, { cancelAll: true });
+        void (globalThis as any).PRTreeFetch.cancelFetches(ids, {
+          cancelAll: true,
+          scope: 'modal',
+        });
       }
     } catch {
       /* ignore */

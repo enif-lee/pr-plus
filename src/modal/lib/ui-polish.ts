@@ -233,9 +233,9 @@ export function enhanceMarkdownHtml(html: any, { owner, repo, magicLinks }: any 
   return out;
 }
 
-/** GitHub stores native MP4/MOV comment uploads as a bare user-attachments URL. */
+/** GitHub stores native MP4/MOV/WebM comment uploads as a bare user-attachments URL. */
 export function isGithubVideoAttachmentUrl(value: unknown): boolean {
-  return /https:\/\/github\.com\/user-attachments\/assets\/[A-Za-z0-9-]+/.test(
+  return /https:\/\/(?:github\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com)\/user-attachments\/assets\/[A-Za-z0-9-]+/i.test(
     String(value || '')
   );
 }
@@ -243,7 +243,7 @@ export function isGithubVideoAttachmentUrl(value: unknown): boolean {
 /** Replace only marked's exact standalone autolink form; code/link text stays intact. */
 export function embedGithubVideoAttachments(html: unknown): string {
   return String(html || '').replace(
-    /<p>\s*<a\b[^>]*href=(['"])(https:\/\/github\.com\/user-attachments\/assets\/[A-Za-z0-9-]+)\1[^>]*>\s*\2\s*<\/a>\s*<\/p>/gi,
+    /<p>\s*<a\b[^>]*href=(['"])(https:\/\/(?:github\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com)\/user-attachments\/assets\/[A-Za-z0-9-]+)\1[^>]*>\s*\2\s*<\/a>\s*<\/p>/gi,
     (_match, _quote, href) =>
       `<video class="prp-md-video" src="${href}" controls muted playsinline preload="metadata"></video>`
   );

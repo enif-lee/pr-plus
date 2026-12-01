@@ -71,7 +71,7 @@
             },
             _metaSeq: 0,
           };
-          // Preserve discard tombstones across partial patches
+          // Preserve discard / delete tombstones across partial patches
           if (
             Object.prototype.hasOwnProperty.call(patch, '_deletedReviewCommentIds')
           ) {
@@ -86,6 +86,21 @@
               }
             }
             next._deletedReviewCommentIds = set.size ? [...set] : undefined;
+          }
+          if (
+            Object.prototype.hasOwnProperty.call(patch, '_deletedIssueCommentIds')
+          ) {
+            const prevDel = current.detail._deletedIssueCommentIds;
+            const nextDel = patch._deletedIssueCommentIds;
+            const set = new Set<string>();
+            for (const src of [prevDel, nextDel]) {
+              if (src instanceof Set) {
+                for (const id of src) set.add(String(id));
+              } else if (Array.isArray(src)) {
+                for (const id of src) if (id != null) set.add(String(id));
+              }
+            }
+            next._deletedIssueCommentIds = set.size ? [...set] : undefined;
           }
           if (Object.prototype.hasOwnProperty.call(patch, 'assignees')) {
             next.assignees = Array.isArray(patch.assignees)
@@ -115,9 +130,31 @@
                 sketch: false,
               });
             }
+            if (
+              Object.prototype.hasOwnProperty.call(
+                patch,
+                '_deletedIssueCommentIds'
+              )
+            ) {
+              const merged = new Set<string>(
+                Array.isArray(current.detailStore?.deletedIssueCommentIds)
+                  ? current.detailStore.deletedIssueCommentIds.map(String)
+                  : []
+              );
+              const incomingIds = next._deletedIssueCommentIds;
+              if (incomingIds instanceof Set) {
+                for (const id of incomingIds) merged.add(String(id));
+              } else if (Array.isArray(incomingIds)) {
+                for (const id of incomingIds) if (id != null) merged.add(String(id));
+              }
+              current.detailStore.deletedIssueCommentIds = merged.size
+                ? [...merged]
+                : null;
+            }
             if (Object.prototype.hasOwnProperty.call(patch, 'comments')) {
               S.applyComments(current.detailStore, next.comments, {
                 settled: true,
+                trustEmpty: true,
                 pageMeta: next.commentsMeta,
                 timelineEvents: next.timelineEvents,
               });

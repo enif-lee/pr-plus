@@ -16,8 +16,13 @@ import {
 } from './sw-rate-limit';
 import type { SwMessage } from '../sw-messages';
 
-export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
+export async function handleMessagePartB(
+  message: SwMessage,
+  sender?: any
+): Promise<unknown> {
   const apiCtx = apiCtxFromMessage(message || {});
+  const tabId: number | null =
+    typeof sender?.tab?.id === 'number' ? sender.tab.id : null;
   switch (message.type) {
 
     case MSG.EDIT_ISSUE_COMMENT: {
@@ -117,7 +122,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
       return { ok: true, result };
     }
     case MSG.FETCH_REPO_LABELS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const labels = await PRTreeFetch.fetchRepoLabels(
@@ -136,11 +141,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.SEARCH_REPO_PEOPLE: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const users =
@@ -168,7 +173,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.CREATE_REPO_LABEL: {
@@ -187,7 +192,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
       return { ok: true, result };
     }
     case MSG.FETCH_REPO_MILESTONES: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const milestones = await PRTreeFetch.fetchRepoMilestones(
@@ -207,7 +212,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.CREATE_REPO_MILESTONE: {
@@ -226,7 +231,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
       return { ok: true, result };
     }
     case MSG.FETCH_REPO_TAGS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const tags = await PRTreeFetch.fetchRepoTags(
@@ -245,11 +250,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_TAGS_FOR_COMMITS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const tags = await PRTreeFetch.fetchTagsForCommits(
@@ -269,11 +274,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_ALL_PR_COMMITS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const commits = await PRTreeFetch.fetchAllPrCommits(
@@ -286,11 +291,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_COMMITS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const commits = await PRTreeFetch.fetchPrCommits(
@@ -303,11 +308,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_FILES: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const pack = await PRTreeFetch.fetchPrFiles(
@@ -332,11 +337,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_ISSUE_COMMENTS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const page = await PRTreeFetch.fetchPrIssueComments(
@@ -349,11 +354,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_TIMELINE_EVENTS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         // GraphQL-first page (comments + events) when bridge asks via mode/source.
@@ -429,13 +434,13 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     // Dedicated type (also kept for forward-compat).
     case MSG.FETCH_PR_TIMELINE_ITEMS:
     case 'PR_TREE_FETCH_PR_TIMELINE_ITEMS': {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         if (!token) {
@@ -495,11 +500,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_HEAD_PROBE: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const probe =
@@ -525,11 +530,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_REVIEWS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const reviews = await PRTreeFetch.fetchPrReviews(
@@ -542,11 +547,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_CHECKS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const checks = await PRTreeFetch.fetchPrChecks(
@@ -562,11 +567,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PR_DEVELOPMENT: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const development = await PRTreeFetch.fetchPrDevelopment(
@@ -582,11 +587,11 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_ALL_PR_FILES: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const files = await PRTreeFetch.fetchAllPrFiles(
@@ -602,7 +607,7 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.UPLOAD_REPO_FILE: {
@@ -620,6 +625,39 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         fetchImpl(),
         token, apiCtx);
       return { ok: true, result };
+    }
+    case MSG.UPLOAD_COMMENT_ATTACHMENT: {
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
+      try {
+        const token = await tokenForMessage(message);
+        if (!token) {
+          return {
+            ok: false,
+            status: 401,
+            error: 'GitHub PAT required to upload comment attachments',
+          };
+        }
+        const result = await PRTreeFetch.uploadCommentAttachment(
+          message.owner,
+          message.repo,
+          {
+            name: message.name,
+            contentType: message.contentType,
+            contentBase64: message.contentBase64,
+            repositoryId: message.repositoryId,
+            signal: tracked.controller.signal,
+          },
+          tracked.fetch,
+          token,
+          apiCtx
+        );
+        return { ok: true, result };
+      } catch (err) {
+        if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
+        throw err;
+      } finally {
+        endTrackedFetch(tracked.requestId, tracked.controller);
+      }
     }
     case MSG.APPLY_SUGGESTION: {
       const token = await tokenForMessage(message);
@@ -761,7 +799,8 @@ export async function handleMessagePartB(message: SwMessage): Promise<unknown> {
         message.number,
         fetchImpl(),
         token,
-        message.nodeId || null
+        message.nodeId || null,
+        apiCtx
       );
       return { ok: true, result };
     }

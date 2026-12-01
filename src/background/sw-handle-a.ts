@@ -10,7 +10,7 @@ import {
   ENTERPRISE_CS_ID,
   CONTENT_SCRIPT_JS,
 } from './sw-enterprise';
-import { clearDetailCacheOnGithubTabs } from './sw-broadcast';
+import { clearAuthBoundCaches, clearDetailCacheOnGithubTabs } from './sw-broadcast';
 import { getExtensionDetailIdb } from './sw-detail-cache';
 import { listIndicatorsCache, listIndicatorsScope, mergeCachedListIndicators } from './sw-list-indicators-cache';
 import { viewerIdentityCache, applyViewerIdentity } from './sw-viewer-identity';
@@ -27,8 +27,13 @@ import {
 } from './sw-rate-limit';
 import type { SwMessage } from '../sw-messages';
 
-export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
+export async function handleMessagePartA(
+  message: SwMessage,
+  sender?: any
+): Promise<unknown> {
   const apiCtx = apiCtxFromMessage(message || {});
+  const tabId: number | null =
+    typeof sender?.tab?.id === 'number' ? sender.tab.id : null;
 
   // Per-message API ctx (stateless). Propagate into PRTreeFetch*; never set global.
 
@@ -74,11 +79,13 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
     }
     case MSG.TOKEN_SET: {
       await PRTreeStorage.setGithubToken(message.token || '');
+      await clearAuthBoundCaches();
       const status = await PRTreeStorage.getGithubTokenStatus();
       return { ok: true, ...(status as any) };
     }
     case MSG.TOKEN_CLEAR: {
       await PRTreeStorage.setGithubToken('');
+      await clearAuthBoundCaches();
       return { ok: true, configured: false, mask: '' };
     }
     case MSG.ACTIVE_HOST_GET: {
@@ -218,6 +225,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         };
       }
       const hosts = result.accounts.map((a: any) => a.host);
+      await clearAuthBoundCaches();
       const permission = await requestEnterprisePermissions(hosts);
       const contentScripts = await syncEnterpriseContentScripts(hosts);
       return {
@@ -232,7 +240,9 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
       };
     }
     case MSG.HOST_ACCOUNT_REMOVE: {
+      const removedHost = PRGithubEndpoints.normalizeHost(message.host);
       const result = await PRTreeStorage.unregisterHostAccount(message.host);
+      await clearAuthBoundCaches(removedHost ? [removedHost] : undefined);
       const hosts = result.accounts.map((a: any) => a.host);
       const contentScripts = await syncEnterpriseContentScripts(hosts);
       return {
@@ -252,7 +262,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
       return { ok: true, durable: true, ...(result as any) };
     }
     case MSG.FETCH_OPEN_PULLS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'list' });
       try {
         const token = await tokenForMessage(message);
         void viewerIdentityCache.get(apiCtx.webHost, token, () =>
@@ -277,11 +287,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_DANGLING: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'list' });
       try {
         const token = await tokenForMessage(message);
         void viewerIdentityCache.get(apiCtx.webHost, token, () =>
@@ -299,11 +309,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PULLS_LIST_EXTRAS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'list' });
       const observedAt = Date.now();
       try {
         const token = await tokenForMessage(message);
@@ -330,11 +340,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_PULLS_LIST_SNAPSHOT: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'list' });
       try {
         const token = await tokenForMessage(message);
         const snapshot = await PRTreeFetch.fetchPullsListSnapshot(
@@ -353,7 +363,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.CANCEL_FETCH: {
@@ -362,13 +372,15 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         : message.requestId != null
           ? [message.requestId]
           : [];
-      // cancelAll: kill whatever is mid-GitHub-fetch even if requestId tracking missed
+      // Scope cancelAll to the requesting tab (and optional scope) so closing a
+      // modal never aborts fetches in other tabs or unrelated /pulls list syncs.
+      const scope = (message as any).scope ? String((message as any).scope) : null;
       const cancelled =
-        (message.cancelAll ? cancelAllTrackedFetches() : 0) +
+        (message.cancelAll ? cancelAllTrackedFetches({ tabId, scope }) : 0) +
         cancelTrackedFetches(ids);
       return { ok: true, cancelled };
     }
-    case MSG.FETCH_PR_DETAIL: { const tracked = beginTrackedFetch(message.requestId);
+    case MSG.FETCH_PR_DETAIL: { const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         // Partial by default: core + first GraphQL threads page (not all pages)
@@ -393,11 +405,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_REVIEW_THREADS_PAGE: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         if (!token) {
@@ -442,11 +454,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         throw err;
       } finally {
 
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_REVIEW_THREADS_BY_IDS: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         if (!token) {
@@ -461,11 +473,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_COMMENTS_PAGE: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const page = await PRTreeFetch.fetchPrCommentsPage(
@@ -488,11 +500,11 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.FETCH_COMPARE_FILES: {
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const token = await tokenForMessage(message);
         const result = await PRTreeFetch.fetchCompareFiles(
@@ -509,7 +521,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.POST_ISSUE_COMMENT: {
@@ -710,7 +722,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
       if (typeof PRTreeFetch.fetchReactableReactors !== 'function') {
         throw new Error('Reaction reactors API unavailable');
       }
-      const tracked = beginTrackedFetch(message.requestId);
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {
         const groups = await PRTreeFetch.fetchReactableReactors(
           message.nodeId,
@@ -726,7 +738,7 @@ export async function handleMessagePartA(message: SwMessage): Promise<unknown> {
         }
         throw err;
       } finally {
-        endTrackedFetch(tracked.requestId);
+        endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
     case MSG.UPDATE_PULL: {

@@ -65,10 +65,11 @@ export function buildCommentsListUrl(kind: any, owner: any, repo: any, number: a
   const n = Number(number);
   const perPage = clampPerPage(opts.perPage);
   const page = Math.max(1, Number(opts.page) || 1);
+  const apiBase = String(opts.apiBase || 'https://api.github.com').replace(/\/+$/, '');
   const base =
     kind === 'review'
-      ? `https://api.github.com/repos/${o}/${r}/pulls/${n}/comments`
-      : `https://api.github.com/repos/${o}/${r}/issues/${n}/comments`;
+      ? `${apiBase}/repos/${o}/${r}/pulls/${n}/comments`
+      : `${apiBase}/repos/${o}/${r}/issues/${n}/comments`;
   const params = new URLSearchParams();
   params.set('per_page', String(perPage));
   params.set('page', String(page));
@@ -86,12 +87,42 @@ export function clampPerPage(n: any, max = 100) {
   return Math.min(max, Math.floor(v));
 }
 
+function mergeSingleCommentPreservingGraphqlMeta(prev: any, next: any) {
+  if (!prev || typeof prev !== 'object') return next;
+  // Preserve GraphQL review-thread metadata when a REST-mapped row lacks it.
+  const out = { ...prev, ...next };
+  if (!next.threadNodeId && prev.threadNodeId) {
+    out.threadNodeId = prev.threadNodeId;
+  }
+  if (next.threadNodeId == null && prev.threadNodeId != null && prev.resolved != null) {
+    out.resolved = prev.resolved;
+  }
+  if (next.pending === false && prev.pending === true && !next.threadNodeId) {
+    out.pending = prev.pending;
+    if (next.pendingReviewId == null && prev.pendingReviewId != null) {
+      out.pendingReviewId = prev.pendingReviewId;
+    }
+  }
+  if (!next.nodeId && prev.nodeId) out.nodeId = prev.nodeId;
+  if (next.isMinimized === undefined && prev.isMinimized !== undefined) {
+    out.isMinimized = prev.isMinimized;
+    out.minimizedReason = prev.minimizedReason;
+  }
+  if (
+    next.reactions === undefined &&
+    Array.isArray(prev.reactions) &&
+    prev.reactions.length > 0 &&
+    prev.threadNodeId &&
+    !next.threadNodeId
+  ) {
+    out.reactions = prev.reactions;
+  }
+  return out;
+}
+
 /**
- * Merge two comment arrays by id (incoming overwrites). Stable sort by createdAt then id.
- * @param {Array} existing
- * @param {Array} incoming
- */
-/**
+ * Merge two comment arrays by id (incoming updates, preserving GraphQL thread metadata
+ * when a REST-mapped row omits it). Stable sort by createdAt then id.
  * @param {Array} existing
  * @param {Array} incoming
  * @param {Set<string>|string[]|null|undefined} [excludeIds] tombstoned (deleted) ids
@@ -116,7 +147,7 @@ export function mergeCommentsById(existing: any, incoming: any, excludeIds: any 
     if (!c || c.id == null) continue;
     const key = String(c.id);
     if (ban && ban.has(key)) continue;
-    map.set(key, c);
+    map.set(key, mergeSingleCommentPreservingGraphqlMeta(map.get(key), c));
   }
   return [...map.values()].sort((a, b) => {
     const ta = String(a.createdAt || a.created_at || '');

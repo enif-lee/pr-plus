@@ -38,9 +38,14 @@ export const rlMem: RlMem = new Proxy({} as RlMem, {
 });
 
 /** In-flight GitHub fetches keyed by content-script requestId. */
-export const activeFetchControllers = new Map();
+export type TrackedFetchEntry = {
+  controller: AbortController;
+  tabId: number | null;
+  scope: string;
+};
+export const activeFetchControllers = new Map<string, TrackedFetchEntry>();
 /** requestIds cancelled before beginTrackedFetch ran. */
-export const preCancelledFetchIds = new Set();
+export const preCancelledFetchIds = new Set<string>();
 
 export function makeAbortError() {
   const err = new Error('The operation was aborted.');
@@ -135,6 +140,10 @@ export function assertGithubRequestAllowed(url: any) {
     typeof RL?.classifyGithubUrl === 'function'
       ? RL.classifyGithubUrl(url)
       : 'core';
+  const host =
+    typeof RL?.extractRateLimitHost === 'function'
+      ? RL.extractRateLimitHost(url)
+      : undefined;
   if (rlMem.pluginEnabled === false) {
     throw makeRateLimitError(resource, 0, 'plugin-disabled');
   }
@@ -143,6 +152,7 @@ export function assertGithubRequestAllowed(url: any) {
       pluginEnabled: rlMem.pluginEnabled,
       state: rlMem.state,
       resource,
+      host,
       nowMs: Date.now(),
     });
     if (!gate.allow) {
@@ -164,12 +174,16 @@ export function noteGithubResponse(res: any, url: any, resourceHint: any) {
     (typeof RL.classifyGithubUrl === 'function'
       ? RL.classifyGithubUrl(url)
       : 'core');
+  const host =
+    typeof RL.extractRateLimitHost === 'function'
+      ? RL.extractRateLimitHost(url)
+      : undefined;
   const now = Date.now();
   try {
     let next = rlMem.state;
     if (res.status === 429) {
       if (typeof RL.withRateLimit429 === 'function') {
-        next = RL.withRateLimit429(next, resource, res.headers, now);
+        next = RL.withRateLimit429(next, resource, res.headers, now, host);
       }
       // Per-resource disable only (withRateLimit429). Do NOT flip global
       // pluginEnabled off — a GraphQL 429 used to kill core REST too, so hard
@@ -181,7 +195,7 @@ export function noteGithubResponse(res: any, url: any, resourceHint: any) {
         nowMs: now,
       });
       if (snap && typeof RL.withRateLimitSnapshot === 'function') {
-        next = RL.withRateLimitSnapshot(next, snap);
+        next = RL.withRateLimitSnapshot(next, snap, host);
       }
     }
     if (typeof RL.clearExpiredRateDisables === 'function') {
@@ -250,13 +264,18 @@ export function wrapFetchWithSignal(baseFetch: any, signal: any) {
   };
 }
 
-export function beginTrackedFetch(requestId: any) {
+export function beginTrackedFetch(
+  requestId: any,
+  opts: { tabId?: number | null; scope?: string } = {}
+) {
   // Always track: missing requestId still gets a synthetic id so cancelAll
   // can abort mid-flight work (list fetches, older call sites, etc.).
   const id =
     requestId != null && String(requestId)
       ? String(requestId)
       : `auto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+  const tabId = typeof opts?.tabId === 'number' ? opts.tabId : null;
+  const scope = String(opts?.scope || 'modal');
 
   // Cancel arrived before this handler acquired the exclusive lock
   if (preCancelledFetchIds.has(id)) {
@@ -278,13 +297,13 @@ export function beginTrackedFetch(requestId: any) {
   const prev = activeFetchControllers.get(id);
   if (prev) {
     try {
-      prev.abort();
+      prev.controller.abort();
     } catch {
       /* ignore */
     }
   }
   const controller = new AbortController();
-  activeFetchControllers.set(id, controller);
+  activeFetchControllers.set(id, { controller, tabId, scope });
   return {
     requestId: id,
     controller,
@@ -292,10 +311,14 @@ export function beginTrackedFetch(requestId: any) {
   };
 }
 
-export function endTrackedFetch(requestId: any) {
+export function endTrackedFetch(requestId: any, controller?: AbortController) {
   const id = requestId != null ? String(requestId) : '';
   if (!id) return;
-  activeFetchControllers.delete(id);
+  // Only remove our own entry — a superseding request with the same id keeps its controller.
+  const entry = activeFetchControllers.get(id);
+  if (!controller || !entry || entry.controller === controller) {
+    activeFetchControllers.delete(id);
+  }
   preCancelledFetchIds.delete(id);
 }
 
@@ -309,10 +332,10 @@ export function cancelTrackedFetch(requestId: any) {
   } catch {
     /* ignore */
   }
-  const ac = activeFetchControllers.get(id);
-  if (ac) {
+  const entry = activeFetchControllers.get(id);
+  if (entry) {
     try {
-      ac.abort();
+      entry.controller.abort();
     } catch {
       /* ignore */
     }
@@ -330,9 +353,29 @@ export function cancelTrackedFetches(requestIds: any) {
   return n;
 }
 
-/** Abort every in-flight tracked GitHub fetch (sheet close belt-and-suspenders). */
-export function cancelAllTrackedFetches() {
-  const ids = [...activeFetchControllers.keys()];
+/**
+ * Abort in-flight tracked GitHub fetches.
+ * When `tabId` is provided, only cancels fetches belonging to that tab (never
+ * disrupts other open tabs). When `scope` is provided (e.g. 'modal'), leaves
+ * other scopes (e.g. '/pulls' list fetches) untouched.
+ */
+export function cancelAllTrackedFetches(
+  opts: { tabId?: number | null; scope?: string | null } = {}
+) {
+  const hasTabFilter =
+    opts != null &&
+    Object.prototype.hasOwnProperty.call(opts, 'tabId') &&
+    opts.tabId !== undefined;
+  const targetTab = typeof opts?.tabId === 'number' ? opts.tabId : null;
+  const targetScope = opts?.scope ? String(opts.scope) : null;
+  const ids: string[] = [];
+  for (const [id, entry] of activeFetchControllers.entries()) {
+    // When tabId is explicitly provided (including null from a non-tab context),
+    // require an exact match so a tab-less caller never cancels other open tabs.
+    if (hasTabFilter && entry.tabId !== targetTab) continue;
+    if (targetScope && entry.scope !== targetScope) continue;
+    ids.push(id);
+  }
   let n = 0;
   for (const id of ids) {
     if (cancelTrackedFetch(id)) n += 1;

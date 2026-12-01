@@ -21,9 +21,57 @@ import {
 } from '../app/pr-modal-mappers';
 import { confirmGateProceed } from '../lib/confirm-gate';
 import {
+  guessContentType,
+  isGithubUserAssetApiSupported,
   usesGithubCommentAttachment,
   uploadGithubCommentAttachment,
 } from '../lib/composer-attach';
+
+/**
+ * Cap SW base64 IPC uploads at 20MB: covers all images/GIFs (10MB GitHub max)
+ * and moderate videos without stalling the SW event loop; larger videos use
+ * the same-origin FormData flow directly to object storage.
+ */
+const SW_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
+
+function canUseSameOriginGithubSession(detail: any): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const proto = String(window.location.protocol || '').toLowerCase();
+  if (proto !== 'https:' && proto !== 'http:') return false;
+  const host = String(window.location.hostname || '').toLowerCase();
+  if (!host || host === 'linear.app' || host.endsWith('.linear.app')) return false;
+  const htmlUrl = String(detail?.htmlUrl || '').trim();
+  if (htmlUrl) {
+    try {
+      return new URL(htmlUrl).origin.toLowerCase() === String(window.location.origin || '').toLowerCase();
+    } catch {
+      /* fall through */
+    }
+  }
+  return true;
+}
+
+function shouldFallbackToSessionUpload(err: any): boolean {
+  const status = Number(err?.status);
+  if (status === 429 || status === 413 || status === 408) return false;
+  const msg = String(err?.message || err || '');
+  if (/extension context invalidated|rate limit|reload/i.test(msg)) return false;
+  if (err?.unsupported) return true;
+  // 401/403/404 (no PAT, read-only repo, GHES) or 422 (MIME rejected by direct API)
+  // or CORS/network fetch failure on missing optional upload host permission.
+  return status === 401 || status === 403 || status === 404 || status === 422 || !Number.isFinite(status) || status === 0;
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
 
 export function installSideActions(d: Record<string, any>) {
   async function onDeleteHeadBranch() {
@@ -255,7 +303,49 @@ export function installSideActions(d: Record<string, any>) {
     const file = fileMeta.file;
     const name = fileMeta.name || file.name || 'file.bin';
     const contentType = fileMeta.type || file.type;
+    const api = globalThis.PRTreeFetch;
     if (usesGithubCommentAttachment(name, contentType)) {
+      // 1) Prefer GitHub's single-request token-authenticated user-attachments
+      //    endpoint via SW (works from any origin incl. Linear overlay; no HTML
+      //    CSRF scraping). Falls back to the browser session flow only when on
+      //    the matching GitHub web origin and the direct error is fallback-eligible
+      //    (401/403/404 read-only/GHES, 422 unsupported MIME, or >20MB video).
+      const fileSize = Number(fileMeta.size ?? file.size) || 0;
+      let directErr: any = null;
+      if (
+        typeof api?.uploadCommentAttachment === 'function' &&
+        isGithubUserAssetApiSupported(name, contentType) &&
+        fileSize <= SW_ATTACHMENT_MAX_BYTES
+      ) {
+        try {
+          const contentBase64 = await fileToBase64(file);
+          const direct = await api.uploadCommentAttachment(
+            detail.owner,
+            detail.repo,
+            {
+              name,
+              contentType: guessContentType(name, contentType),
+              contentBase64,
+              repositoryId: detail.repoId ?? null,
+            }
+          );
+          if (direct?.url) return direct.url;
+        } catch (err) {
+          directErr = err;
+          if (!shouldFallbackToSessionUpload(err)) {
+            throw err;
+          }
+        }
+      }
+      // 2) Fallback: same-origin GitHub web session policy → S3 → completion flow.
+      if (!canUseSameOriginGithubSession(detail)) {
+        if (directErr instanceof Error && directErr.message) throw directErr;
+        throw new Error(
+          d.attachmentUploadFailed ||
+            d.videoAttachmentUploadFailed ||
+            'Attachment upload failed'
+        );
+      }
       try {
         return await uploadGithubCommentAttachment(file, detail);
       } catch {
@@ -266,7 +356,6 @@ export function installSideActions(d: Record<string, any>) {
         );
       }
     }
-    const api = globalThis.PRTreeFetch;
     if (!api?.uploadRepoFile) {
       throw new Error('File upload requires PAT with repo contents write access');
     }
@@ -274,14 +363,7 @@ export function installSideActions(d: Record<string, any>) {
       typeof d.buildAssetRepoPath === 'function'
         ? d.buildAssetRepoPath(name)
         : `.pr-plus-assets/${Date.now().toString(36)}-${name}`;
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-    }
-    const contentBase64 = btoa(binary);
+    const contentBase64 = await fileToBase64(file);
     const branch = detail.headRef || undefined;
     const result = await api.uploadRepoFile(detail.owner, detail.repo, {
       path,
@@ -451,7 +533,6 @@ export function installSideActions(d: Record<string, any>) {
       const kindRaw = String(target?.kind || '').toLowerCase();
       if (kindRaw === 'pr') {
         d.applyDomainDetailToHost?.({ ...detail, bodyReactions: groups });
-        d.patchHostDetail?.({ bodyReactions: groups });
         return;
       }
       if (kindRaw === 'review') {

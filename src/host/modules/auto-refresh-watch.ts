@@ -193,9 +193,14 @@
             )
           : headProbeIndicatesStale(baseline, nextHead));
       if (!lifecycleStale) {
-        // Same head/draft/state/updatedAt: CI can still complete. Refresh
-        // checks only (does not abort the open session).
-        void refreshOpenChecksOnly(owner, repo, number);
+        // Same head/draft/state/updatedAt: CI can still complete on open PRs.
+        // Skip redundant check polls on merged/closed PRs.
+        const closedOrMerged =
+          Boolean(detail?.merged) ||
+          String(detail?.state || '').toLowerCase() === 'closed';
+        if (!closedOrMerged) {
+          void refreshOpenChecksOnly(owner, repo, number);
+        }
         return;
       }
 
@@ -267,12 +272,4 @@
   function armAutoRefreshForOpen() {
     noteAutoRefreshAction({ force: true });
     ensureAutoRefreshWatch();
-    // Probe once after paint settles
-    try {
-      setTimeout(() => {
-        void tickAutoRefresh();
-      }, 2500);
-    } catch {
-      /* ignore */
-    }
   }

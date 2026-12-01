@@ -675,6 +675,26 @@
   }
 
   /**
+   * User-attachments direct upload URL (gh CLI v2.99+ endpoint).
+   * Supported on github.com and GitHub Enterprise Cloud (*.ghe.com).
+   * Returns null for self-hosted GitHub Enterprise Server (unsupported).
+   * @param {object|string|null|undefined} [ctx]
+   * @returns {string|null}
+   */
+  function githubUserAssetUploadUrl(ctx: any) {
+    const norm = normalizeApiCtx(ctx);
+    const host = normalizeHostname(norm.webHost);
+    if (!host || isPublicCloudWebHost(host)) {
+      return 'https://uploads.github.com/user-attachments/assets';
+    }
+    const tenant = host.replace(/^(?:api|uploads)\./, '');
+    if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/.test(tenant)) {
+      return `https://uploads.${tenant}/user-attachments/assets`;
+    }
+    return null;
+  }
+
+  /**
    * Hosts that should receive content-script registration (enterprise).
    * Always includes github.com patterns via static manifest matches.
    * @param {unknown} rawHosts
@@ -725,6 +745,7 @@
     createGithubApiExclusiveRunner,
     githubRestUrl,
     githubGraphqlUrl,
+    githubUserAssetUploadUrl,
     normalizeEnterpriseWebHosts,
     contentScriptMatchesForHosts,
     normalizeHostAccounts,

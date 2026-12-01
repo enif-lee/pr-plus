@@ -368,6 +368,32 @@ export const prTreeFetchPartA = {
     }
     return res.result;
   },
+  async uploadCommentAttachment(
+    owner: any,
+    repo: any,
+    { name, contentType, contentBase64, repositoryId, signal }: any
+  ) {
+    // Non-idempotent binary POST: never auto-retry on channel drops.
+    const res = await send(
+      {
+        type: MSG.UPLOAD_COMMENT_ATTACHMENT,
+        owner,
+        repo,
+        name,
+        contentType,
+        contentBase64,
+        repositoryId,
+      },
+      { retries: 0, signal: signal || null }
+    );
+    if (!res?.ok) {
+      if (res?.aborted) throw makeAbortError();
+      const err: any = new Error(res?.error || 'Failed to upload comment attachment');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.result;
+  },
   async postIssueComment(owner: any, repo: any, number: any, body: any) {
     const res = await send({
       type: MSG.POST_ISSUE_COMMENT,

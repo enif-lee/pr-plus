@@ -95,7 +95,8 @@ export async function fetchViewerPendingReviewBundle(owner: any, repo: any, pull
       repo,
       pullNumber,
       fetchImpl,
-      token
+      token,
+      ctx
     );
   }
   if (!pending?.id) return { comments: [], review: null };
@@ -133,13 +134,22 @@ export async function fetchViewerPendingReviewBundle(owner: any, repo: any, pull
  * @returns {Promise<Array>}
  */
 
-export async function fetchViewerPendingReviewComments(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any) {
+export async function fetchViewerPendingReviewComments(
+  owner: any,
+  repo: any,
+  pullNumber: any,
+  fetchImpl: any,
+  token: any,
+  ctx: any = null
+) {
   const { comments } = await fetchViewerPendingReviewBundle(
     owner,
     repo,
     pullNumber,
     fetchImpl,
-    token
+    token,
+    null,
+    ctx
   );
   return comments;
 }
@@ -525,7 +535,7 @@ export async function ensureViewerPendingReview(
     if (pending?.node_id) return pending;
     const force = Boolean(opts.forceDiscover);
     if (!pending?.id && createIfMissing && !force) return pending;
-    const login = await fetchViewerLogin(fetchImpl, token).catch((): any => null);
+    const login = await fetchViewerLogin(fetchImpl, token, ctx).catch((): any => null);
     const viaGql = await resolveViewerPendingReviewViaGraphql(
       owner,
       repo,
@@ -636,7 +646,7 @@ export async function findViewerPendingReview(owner: any, repo: any, pullNumber:
         fetchImpl,
         token
       ).catch((): any => []),
-      fetchViewerLogin(fetchImpl, token).catch((): any => null),
+      fetchViewerLogin(fetchImpl, token, ctx).catch((): any => null),
     ]);
     return pickViewerPendingFromReviews(reviews, login);
   } catch {
@@ -715,7 +725,8 @@ export async function replyViaPendingReviewGraphql(
       inReplyTo: String(parentCommentNodeId),
     },
     fetchImpl,
-    token
+    token,
+    ctx
   );
   const c = data?.addPullRequestReviewComment?.comment;
   if (!c) throw new Error('GraphQL pending-review reply returned no comment');
@@ -750,7 +761,9 @@ export async function resolveParentCommentNodeId(owner: any, repo: any, parentId
       repo,
       pullNumber,
       fetchImpl,
-      token
+      token,
+      null,
+      ctx
     );
     const hit = (comments || []).find(
       (c: any) => c && Number(c.id) === id && (c.nodeId || c.node_id)

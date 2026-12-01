@@ -48,7 +48,9 @@ export async function handleDetailCacheMessage(
     case MSG.DETAIL_CACHE_SET: {
       const key = hostScopedDetailKey(message);
       if (!key) return { ok: false, error: 'key required' };
-      await getExtensionDetailIdb().set(key, message.value);
+      await getExtensionDetailIdb().set(key, message.value, {
+        preSanitized: Boolean((message as any).preSanitized),
+      });
       return { ok: true };
     }
     case MSG.DETAIL_CACHE_DELETE: {

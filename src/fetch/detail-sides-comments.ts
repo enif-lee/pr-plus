@@ -227,13 +227,9 @@ export async function fetchPrTimelineEvents(owner: any, repo: any, number: any, 
     }
     return out;
   } catch (err) {
-    if (
-      err?.name === 'AbortError' ||
-      /aborted|AbortError/i.test(String(err?.message || ''))
-    ) {
-      throw err;
-    }
-    return [];
+    // Propagate errors so callers keep previously cached timeline events
+    // instead of overwriting them with an authoritative empty array.
+    throw err;
   }
 }
 
@@ -249,38 +245,28 @@ export async function fetchPrReviews(owner: any, repo: any, number: any, fetchIm
   const r = String(repo || '').trim();
   const n = Number(number);
   if (!o || !r || !Number.isFinite(n)) return [];
-  try {
-    // GitHub list reviews: per_page max 100. Page through Link next (or
-    // stop on short/empty page) so totals > 100 are not truncated.
-    const firstUrl = githubRestUrl(
-      `/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/pulls/${n}/reviews?per_page=100`,
-      ctx
-    );
-    const data = await fetchRestCollectionAll(firstUrl, fetchImpl, token, {
-      // Safety cap: 100 pages × 100 = 10k reviews (pathological bots).
-      maxPages: 100,
-    });
-    return (Array.isArray(data) ? data : []).map((rev) => ({
-      id: rev.id,
-      author: rev.user?.login || '',
-      avatarUrl: rev.user?.avatar_url || '',
-      type: rev.user?.type || '',
-      isBot:
-        String(rev.user?.type || '').toLowerCase() === 'bot' ||
-        /\[bot\]$/i.test(String(rev.user?.login || '')),
-      state: rev.state || '',
-      body: rev.body || '',
-      submittedAt: rev.submitted_at,
-    }));
-  } catch (err) {
-    if (
-      err?.name === 'AbortError' ||
-      /aborted|AbortError/i.test(String(err?.message || ''))
-    ) {
-      throw err;
-    }
-    return [];
-  }
+  // GitHub list reviews: per_page max 100. Page through Link next (or
+  // stop on short/empty page) so totals > 100 are not truncated.
+  const firstUrl = githubRestUrl(
+    `/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/pulls/${n}/reviews?per_page=100`,
+    ctx
+  );
+  const data = await fetchRestCollectionAll(firstUrl, fetchImpl, token, {
+    // Safety cap: 100 pages × 100 = 10k reviews (pathological bots).
+    maxPages: 100,
+  });
+  return (Array.isArray(data) ? data : []).map((rev) => ({
+    id: rev.id,
+    author: rev.user?.login || '',
+    avatarUrl: rev.user?.avatar_url || '',
+    type: rev.user?.type || '',
+    isBot:
+      String(rev.user?.type || '').toLowerCase() === 'bot' ||
+      /\[bot\]$/i.test(String(rev.user?.login || '')),
+    state: rev.state || '',
+    body: rev.body || '',
+    submittedAt: rev.submitted_at,
+  }));
 }
 
 export const COMMENT_PAGE_SIZE = 50;
@@ -298,8 +284,7 @@ export async function fetchPrCommentsPage(owner: any, repo: any, pullNumber: any
   const preferNewest = Boolean(opts?.preferNewest) && !since;
   const orderHint = opts?.order || null;
 
-  async function fetchPage(pageNum: any, listOpts: any = {}, ctx: any = null) {
-  ctx = normalizeApiCtx(ctx);
+  async function fetchPage(pageNum: any, listOpts: any = {}) {
     const sort =
       listOpts?.sort != null
         ? listOpts.sort
@@ -314,8 +299,10 @@ export async function fetchPrCommentsPage(owner: any, repo: any, pullNumber: any
             ? 'desc'
             : 'asc'
           : undefined;
+    const apiBase = ctx.restBase || 'https://api.github.com';
     const url = helpers?.buildCommentsListUrl
       ? helpers.buildCommentsListUrl(kind, owner, repo, pullNumber, {
+          apiBase,
           page: pageNum,
           perPage,
           since,
@@ -707,6 +694,12 @@ export async function resolvePrMergeability(
 ) {
   if (!pr || typeof pr !== 'object') return pr;
   let out = pr;
+  // Merged / closed PRs are never mergeable (GitHub returns mergeable: null,
+  // mergeable_state: "unknown"). Skip the 350ms sleep + extra GET /pulls + /compare.
+  if (out.merged || String(out.state || '').toLowerCase() === 'closed') {
+    return out;
+  }
+
   const apiCtx = normalizeApiCtx(meta?.apiCtx || meta?.ctx);
   const needsCompute =
     out.mergeable == null ||

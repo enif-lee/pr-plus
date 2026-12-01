@@ -215,7 +215,6 @@ const ensureAllCommits = useCallback(async () => {
           }
         : prev
     );
-    void patchHostDetail({ commits: all, commitsCount: count });
   } catch (err: any) {
     if (prIdentity === identity && commitsFlightRef.current === flight) {
       setDiffCommitError(err?.message || String(err));
@@ -282,17 +281,13 @@ const ensureAllFiles = useCallback(async () => {
             ...prev,
             files: all,
             changedFiles: count,
+            ...(detail.gitattributesText
+              ? { gitattributesText: detail.gitattributesText }
+              : null),
             _sideSettled: { ...(prev._sideSettled || {}), files: true },
           }
         : prev
     );
-    void patchHostDetail({
-      files: all,
-      changedFiles: count,
-      ...(detail.gitattributesText
-        ? { gitattributesText: detail.gitattributesText }
-        : null),
-    });
   } catch {
     /* soft-fail: keep partial file list; do not invent settled empty */
   } finally {

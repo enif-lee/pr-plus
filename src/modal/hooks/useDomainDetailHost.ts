@@ -19,7 +19,10 @@ const DOMAIN_KEYS = [
   'viewerPendingReview',
   'reviews',
   'files',
+  'changedFiles',
+  'gitattributesText',
   'commits',
+  'commitsCount',
   'title',
   'body',
   'draft',
@@ -57,9 +60,12 @@ export function createApplyDomainDetailToHost(opts: {
     for (const k of DOMAIN_KEYS) {
       if (Object.prototype.hasOwnProperty.call(next, k) && next[k] !== base?.[k]) patch[k] = next[k];
     }
-    // Session-only discard hints (never DOMAIN_KEYS / never IDB).
+    // Session-only discard / delete hints (never DOMAIN_KEYS / never IDB).
     if (Object.prototype.hasOwnProperty.call(next, '_deletedReviewCommentIds')) {
       patch._deletedReviewCommentIds = next._deletedReviewCommentIds;
+    }
+    if (Object.prototype.hasOwnProperty.call(next, '_deletedIssueCommentIds')) {
+      patch._deletedIssueCommentIds = next._deletedIssueCommentIds;
     }
     if (Object.prototype.hasOwnProperty.call(next, '_deletedReviewBodies')) {
       patch._deletedReviewBodies = next._deletedReviewBodies;

@@ -739,14 +739,22 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
  * Returns [] on failure so REST detail still loads.
  */
 
-export async function fetchPullReviewThreads(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any) {
+export async function fetchPullReviewThreads(
+  owner: any,
+  repo: any,
+  pullNumber: any,
+  fetchImpl: any,
+  token: any,
+  ctx: any = null
+) {
   try {
     const bundle = await fetchPullReviewThreadsBundle(
       owner,
       repo,
       pullNumber,
       fetchImpl,
-      token
+      token,
+      { ctx }
     );
     return bundle.threads || [];
   } catch {

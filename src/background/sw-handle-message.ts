@@ -48,9 +48,9 @@ export async function handleMessage(
   if (pageApi !== undefined) return pageApi;
   const cache = await handleDetailCacheMessage(message);
   if (cache !== undefined) return cache;
-  const a = await handleMessagePartA(message);
+  const a = await handleMessagePartA(message, sender);
   if (a !== undefined) return a;
-  return handleMessagePartB(message);
+  return handleMessagePartB(message, sender);
 }
 
 /**

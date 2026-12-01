@@ -74,7 +74,28 @@ export function createViewerIdentityCache(area: any = (globalThis as any).chrome
     if (!identity) lookups.delete(scope);
     return identity;
   }
-  return { get, peek };
+
+  async function clear() {
+    lookups.clear();
+    resolved.clear();
+    writes = writes.then(
+      () =>
+        new Promise<void>((resolve) => {
+          if (!area || typeof area.remove !== 'function') return resolve();
+          try {
+            area.remove([STORAGE_KEY], () => {
+              void (globalThis as any).chrome?.runtime?.lastError;
+              resolve();
+            });
+          } catch {
+            resolve();
+          }
+        })
+    ).catch(() => {});
+    return writes;
+  }
+
+  return { get, peek, clear };
 }
 
 export const viewerIdentityCache = createViewerIdentityCache();

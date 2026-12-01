@@ -211,6 +211,7 @@ import {
 } from './people-directory';
 import {
   applyReviewSuggestion,
+  clearRepoNumericIdCache,
   deleteIssueSubscription,
   fetchPullRequestSubscription,
   fetchViewerLogin,
@@ -221,6 +222,7 @@ import {
   resolvePullRequestNodeId,
   setIssueSubscription,
   unmarkFileAsViewed,
+  uploadCommentAttachment,
   uploadRepoFile,
 } from './viewer';
 
@@ -340,6 +342,8 @@ export const fetchApi = {
   setPullRequestDraftStage,
   applyReviewSuggestion,
   getRepoFileText,
+  clearRepoNumericIdCache,
+  uploadCommentAttachment,
   uploadRepoFile,
   fetchViewerLogin,
   fetchViewerIdentity,

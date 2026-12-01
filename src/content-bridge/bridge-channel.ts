@@ -80,6 +80,7 @@ export function cancelFetches(requestIds: any, opts: any = {}) {
       ? [String(requestIds)]
       : [];
   const cancelAll = Boolean(opts?.cancelAll);
+  const scope = opts?.scope ? String(opts.scope) : null;
   if ((!ids.length && !cancelAll) || !isExtensionContextAlive()) {
     return Promise.resolve({ ok: false });
   }
@@ -88,6 +89,7 @@ export function cancelFetches(requestIds: any, opts: any = {}) {
       type: MSG.CANCEL_FETCH,
       requestIds: ids,
       ...(cancelAll ? { cancelAll: true } : null),
+      ...(scope ? { scope } : null),
     })
     .catch(() => ({ ok: false }));
 }

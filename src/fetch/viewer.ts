@@ -8,6 +8,7 @@ import {
   buildApiHeaders,
   decodeBase64Utf8,
   githubRestUrl,
+  githubUserAssetUploadUrl,
   normalizeApiCtx,
 } from './http';
 import {
@@ -208,21 +209,31 @@ export async function setIssueSubscription(
 }`,
     { id: String(id), state },
     fetchImpl,
-    token
+    token,
+    ctx
   );
   const vs = data?.updateSubscription?.subscribable?.viewerSubscription;
   return mapViewerSubscription(vs);
 }
 
 /** Unsubscribe from PR notifications (GraphQL state UNSUBSCRIBED). */
-export async function deleteIssueSubscription(owner: any, repo: any, issueNumber: any, fetchImpl: any, token: any, nodeId: any = null) {
+export async function deleteIssueSubscription(
+  owner: any,
+  repo: any,
+  issueNumber: any,
+  fetchImpl: any,
+  token: any,
+  nodeId: any = null,
+  ctx: any = null
+) {
   return setIssueSubscription(
     owner,
     repo,
     issueNumber,
     { subscribed: false, ignored: false, nodeId },
     fetchImpl,
-    token
+    token,
+    ctx
   );
 }
 
@@ -334,6 +345,216 @@ export async function uploadRepoFile(
   };
 }
 
+const USER_ASSET_MIME_TO_EXT: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+  'image/svg+xml': '.svg',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
+  'video/webm': '.webm',
+};
+
+const USER_ASSET_EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+};
+
+const repoNumericIdCache = new Map<string, number>();
+
+export function clearRepoNumericIdCache() {
+  repoNumericIdCache.clear();
+}
+
+function setRepoNumericIdCache(cacheKey: string, repoId: number) {
+  if (!cacheKey || !Number.isFinite(repoId) || repoId <= 0) return;
+  if (repoNumericIdCache.has(cacheKey)) {
+    repoNumericIdCache.delete(cacheKey);
+  } else if (repoNumericIdCache.size >= 256) {
+    const oldest = repoNumericIdCache.keys().next().value;
+    if (oldest != null) repoNumericIdCache.delete(oldest);
+  }
+  repoNumericIdCache.set(cacheKey, repoId);
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const clean = String(b64 || '').replace(/\s+/g, '');
+  if (typeof atob === 'function') {
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  const Buf = (globalThis as any).Buffer;
+  if (typeof Buf?.from === 'function') {
+    const buf = Buf.from(clean, 'base64');
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  }
+  throw new Error('Base64 decoder unavailable');
+}
+
+function normalizeUserAssetMeta(rawName: any, rawType: any): { name: string; contentType: string } | null {
+  const baseName = String(rawName || '').trim().replace(/^.*[/\\]/, '');
+  const extMatch = baseName.toLowerCase().match(/(\.[a-z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : '';
+  const typeLower = String(rawType || '').trim().toLowerCase().split(';')[0].trim();
+
+  const contentType = USER_ASSET_MIME_TO_EXT[typeLower]
+    ? typeLower
+    : ext && USER_ASSET_EXT_TO_MIME[ext]
+      ? USER_ASSET_EXT_TO_MIME[ext]
+      : '';
+  if (!contentType) return null;
+
+  // Ensure filename carries a non-empty stem and matching extension so
+  // uploads.github.com does not reject clipboard or stemless dotfile names.
+  const expectedExt = USER_ASSET_MIME_TO_EXT[contentType];
+  const stem = (ext ? baseName.slice(0, -ext.length) : baseName).trim() || 'attachment';
+  const safeExt = ext && USER_ASSET_EXT_TO_MIME[ext] === contentType ? ext : expectedExt;
+  return { name: `${stem}${safeExt}`, contentType };
+}
+
+/**
+ * Upload an image or video directly to GitHub's user-attachments endpoint
+ * (`POST https://uploads.github.com/user-attachments/assets`), matching
+ * GitHub CLI (`gh` v2.99+) behavior: single token-authenticated request,
+ * no page cookies or HTML CSRF scraping required.
+ *
+ * Supported on github.com and GitHub Enterprise Cloud (*.ghe.com) when the
+ * token has write/push access to the target repository.
+ * @returns {Promise<{ url: string }>}
+ */
+export async function uploadCommentAttachment(
+  owner: any,
+  repo: any,
+  { name, contentType, contentBase64, repositoryId, signal }: any,
+  fetchImpl: any,
+  token: any,
+  ctx: any = null
+) {
+  ctx = normalizeApiCtx(ctx);
+  if (!token) {
+    const err: any = new Error('GitHub PAT required to upload comment attachments');
+    err.status = 401;
+    throw err;
+  }
+  const uploadBase = githubUserAssetUploadUrl(ctx);
+  if (!uploadBase) {
+    const err: any = new Error('Direct user-attachments upload is not supported on GitHub Enterprise Server');
+    err.status = 404;
+    err.unsupported = true;
+    throw err;
+  }
+  if (!contentBase64) {
+    const err: any = new Error('contentBase64 required');
+    err.status = 400;
+    throw err;
+  }
+  const meta = normalizeUserAssetMeta(name, contentType);
+  if (!meta) {
+    const err: any = new Error(`Unsupported attachment media type: ${contentType || name || 'unknown'}`);
+    err.status = 422;
+    err.unsupported = true;
+    throw err;
+  }
+
+  let repoId = Number(repositoryId);
+  const o = String(owner || '').trim();
+  const r = String(repo || '').trim();
+  const hostKey = String(ctx.webHost || 'github.com').trim().toLowerCase();
+  const cacheKey = `${hostKey}:${o.toLowerCase()}/${r.toLowerCase()}`;
+  if (!Number.isFinite(repoId) || repoId <= 0) {
+    const cached = repoNumericIdCache.get(cacheKey);
+    if (cached && cached > 0) {
+      repoId = cached;
+    } else {
+      if (!o || !r) {
+        const err: any = new Error('owner and repo required to resolve repository_id');
+        err.status = 400;
+        throw err;
+      }
+      const repoInfo = await apiJson(
+        githubRestUrl(`/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}`, ctx),
+        fetchImpl,
+        token
+      );
+      repoId = Number(repoInfo?.id);
+      if (Number.isFinite(repoId) && repoId > 0) {
+        setRepoNumericIdCache(cacheKey, repoId);
+      }
+    }
+  } else if (o && r) {
+    setRepoNumericIdCache(cacheKey, repoId);
+  }
+  if (!Number.isFinite(repoId) || repoId <= 0) {
+    const err: any = new Error('Could not resolve numeric repository_id for attachment upload');
+    err.status = 404;
+    throw err;
+  }
+
+  const bytes = decodeBase64ToBytes(contentBase64);
+  const query = new URLSearchParams({
+    name: meta.name,
+    content_type: meta.contentType,
+    repository_id: String(Math.trunc(repoId)),
+  });
+  const url = `${uploadBase}?${query.toString()}`;
+  const headers: Record<string, string> = {
+    ...buildApiHeaders(token),
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/octet-stream',
+  };
+  const init: any = {
+    method: 'POST',
+    headers,
+    body: bytes,
+  };
+  if (signal) init.signal = signal;
+  const res = await fetchImpl(url, init);
+  if (!res.ok) {
+    if (res.status === 404) {
+      repoNumericIdCache.delete(cacheKey);
+    }
+    let msg = `GitHub attachment upload failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.message) msg = `${msg}: ${body.message}`;
+    } catch {
+      /* ignore non-JSON body */
+    }
+    const err: any = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json().catch((): any => null);
+  const assetUrl = String(data?.url || '').trim();
+  const expectedHost = hostKey.replace(/^(?:api|uploads)\./, '') || 'github.com';
+  let validAsset = false;
+  try {
+    const parsed = new URL(assetUrl);
+    validAsset =
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === expectedHost &&
+      /^\/user-attachments\/assets\/[A-Za-z0-9-]+$/.test(parsed.pathname);
+  } catch {
+    validAsset = false;
+  }
+  if (!validAsset) {
+    const err: any = new Error('GitHub returned an invalid user-attachment URL');
+    err.status = 502;
+    throw err;
+  }
+  return { url: assetUrl };
+}
+
 /**
  * Fetch a file's text content at a ref (branch or SHA).
  * @returns {{ path: string, ref: string, text: string, sha: string, size: number }}
@@ -394,7 +615,8 @@ export async function applyReviewSuggestion(
     repo,
     { path, ref },
     fetchImpl,
-    token
+    token,
+    ctx
   );
   const raw = file.text || '';
   let applyFn = null;

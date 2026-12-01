@@ -3,9 +3,18 @@
  */
 export function normalizeApiCtx(ctx: any) {
   if (ctx && typeof ctx === 'object' && (ctx.restBase || ctx.graphqlUrl)) {
+    let derivedHost = String(ctx.webHost || '').trim().toLowerCase();
+    if (!derivedHost && ctx.restBase) {
+      try {
+        const h = new URL(String(ctx.restBase)).hostname.toLowerCase();
+        derivedHost = h === 'api.github.com' ? 'github.com' : h.replace(/^api\./, '');
+      } catch {
+        /* ignore */
+      }
+    }
     return {
       kind: ctx.kind || 'custom',
-      webHost: ctx.webHost || 'github.com',
+      webHost: derivedHost || 'github.com',
       webOrigin: ctx.webOrigin || '',
       restBase: String(ctx.restBase || 'https://api.github.com').replace(/\/+$/, ''),
       graphqlUrl: String(
@@ -30,12 +39,37 @@ export function normalizeApiCtx(ctx: any) {
       return (globalThis as any).PRGithubEndpoints.resolveGithubEndpoints({ webHost });
     }
   } catch (_) {}
+  const host = String(webHost || 'github.com')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
+  if (!host || host === 'github.com' || host === 'www.github.com') {
+    return {
+      kind: 'dotcom',
+      webHost: 'github.com',
+      webOrigin: 'https://github.com',
+      restBase: 'https://api.github.com',
+      graphqlUrl: 'https://api.github.com/graphql',
+    };
+  }
+  const tenant = host.replace(/^(?:api|uploads)\./, '');
+  if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/.test(tenant)) {
+    return {
+      kind: 'ghe-cloud',
+      webHost: tenant,
+      webOrigin: `https://${tenant}`,
+      restBase: `https://api.${tenant}`,
+      graphqlUrl: `https://api.${tenant}/graphql`,
+    };
+  }
   return {
-    kind: 'dotcom',
-    webHost: 'github.com',
-    webOrigin: 'https://github.com',
-    restBase: 'https://api.github.com',
-    graphqlUrl: 'https://api.github.com/graphql',
+    kind: 'ghes',
+    webHost: host,
+    webOrigin: `https://${host}`,
+    restBase: `https://${host}/api/v3`,
+    graphqlUrl: `https://${host}/api/graphql`,
   };
 }
 
@@ -65,6 +99,27 @@ export function githubGraphqlUrl(ctx: any) {
     }
   } catch (_) {}
   return String(c.graphqlUrl || 'https://api.github.com/graphql');
+}
+
+export function githubUserAssetUploadUrl(ctx: any): string | null {
+  const c = normalizeApiCtx(ctx);
+  try {
+    if (
+      (globalThis as any).PRGithubEndpoints &&
+      typeof (globalThis as any).PRGithubEndpoints.githubUserAssetUploadUrl === 'function'
+    ) {
+      return (globalThis as any).PRGithubEndpoints.githubUserAssetUploadUrl(c);
+    }
+  } catch (_) {}
+  const host = String(c.webHost || 'github.com').trim().toLowerCase();
+  if (!host || host === 'github.com' || host === 'www.github.com') {
+    return 'https://uploads.github.com/user-attachments/assets';
+  }
+  const tenant = host.replace(/^(?:api|uploads)\./, '');
+  if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com$/.test(tenant)) {
+    return `https://uploads.${tenant}/user-attachments/assets`;
+  }
+  return null;
 }
 
 

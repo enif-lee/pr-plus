@@ -22,7 +22,7 @@ export type RateLimitDisabledUntil = {
   search: number;
 };
 
-export type RateLimitState = {
+export type RateLimitHostBucket = {
   disabledUntil: RateLimitDisabledUntil;
   snapshots: {
     core: RateLimitSnapshot | null;
@@ -31,26 +31,65 @@ export type RateLimitState = {
   };
 };
 
+export type RateLimitState = RateLimitHostBucket & {
+  /** Per-host buckets for non-github.com (Enterprise) hosts. */
+  byHost?: Record<string, RateLimitHostBucket>;
+};
+
+export const DEFAULT_RATE_LIMIT_HOST = 'github.com';
+
 export const RATE_LIMIT_RESOURCES: readonly RateResource[] = [
   'core',
   'graphql',
   'search',
 ] as const;
 
-export function emptyRateLimitState(): RateLimitState {
+function emptyHostBucket(): RateLimitHostBucket {
   return {
     disabledUntil: { core: 0, graphql: 0, search: 0 },
     snapshots: { core: null, graphql: null, search: null },
   };
 }
 
-export function normalizeRateLimitState(raw: unknown): RateLimitState {
-  const base = emptyRateLimitState();
+export function normalizeRateLimitHost(raw: unknown): string {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (!s || s === 'api.github.com' || s === 'github.com' || s === 'uploads.github.com') {
+    return DEFAULT_RATE_LIMIT_HOST;
+  }
+  if (/^(?:api|uploads)\.[^.]+\.ghe\.com$/.test(s)) {
+    return s.replace(/^(?:api|uploads)\./, '');
+  }
+  return s;
+}
+
+/**
+ * Extract canonical host key from a GitHub REST/GraphQL URL.
+ * api.github.com / github.com → 'github.com'; GHE URLs → their hostname.
+ */
+export function extractRateLimitHost(url: unknown): string {
+  const u = String(url || '').trim();
+  if (!u || !u.includes('://')) return DEFAULT_RATE_LIMIT_HOST;
+  try {
+    return normalizeRateLimitHost(new URL(u).hostname);
+  } catch {
+    return DEFAULT_RATE_LIMIT_HOST;
+  }
+}
+
+export function emptyRateLimitState(): RateLimitState {
+  return emptyHostBucket();
+}
+
+function normalizeHostBucket(raw: unknown): RateLimitHostBucket {
+  const base = emptyHostBucket();
   if (!raw || typeof raw !== 'object') return base;
   const src = raw as any;
-  const du = src.disabledUntil && typeof src.disabledUntil === 'object'
-    ? src.disabledUntil
-    : {};
+  const du =
+    src.disabledUntil && typeof src.disabledUntil === 'object'
+      ? src.disabledUntil
+      : {};
   const snaps =
     src.snapshots && typeof src.snapshots === 'object' ? src.snapshots : {};
   return {
@@ -63,6 +102,52 @@ export function normalizeRateLimitState(raw: unknown): RateLimitState {
       core: normalizeSnapshot(snaps.core, 'core'),
       graphql: normalizeSnapshot(snaps.graphql, 'graphql'),
       search: normalizeSnapshot(snaps.search, 'search'),
+    },
+  };
+}
+
+export function normalizeRateLimitState(raw: unknown): RateLimitState {
+  const root = normalizeHostBucket(raw);
+  if (!raw || typeof raw !== 'object') return root;
+  const src = raw as any;
+  if (src.byHost && typeof src.byHost === 'object') {
+    const byHost: Record<string, RateLimitHostBucket> = {};
+    for (const [k, v] of Object.entries(src.byHost)) {
+      const host = normalizeRateLimitHost(k);
+      if (host === DEFAULT_RATE_LIMIT_HOST) continue;
+      byHost[host] = normalizeHostBucket(v);
+    }
+    if (Object.keys(byHost).length) {
+      return { ...root, byHost };
+    }
+  }
+  return root;
+}
+
+function readHostBucket(state: RateLimitState, host?: string | null): RateLimitHostBucket {
+  const h = normalizeRateLimitHost(host);
+  if (h === DEFAULT_RATE_LIMIT_HOST) return state;
+  return state.byHost?.[h] || emptyHostBucket();
+}
+
+function writeHostBucket(
+  state: RateLimitState,
+  host: string | null | undefined,
+  bucket: RateLimitHostBucket
+): RateLimitState {
+  const h = normalizeRateLimitHost(host);
+  if (h === DEFAULT_RATE_LIMIT_HOST) {
+    return {
+      ...(state.byHost ? { byHost: state.byHost } : {}),
+      disabledUntil: bucket.disabledUntil,
+      snapshots: bucket.snapshots,
+    };
+  }
+  return {
+    ...state,
+    byHost: {
+      ...(state.byHost || {}),
+      [h]: bucket,
     },
   };
 }
@@ -295,6 +380,7 @@ export function shouldAllowGithubRequest(opts: {
   pluginEnabled?: boolean;
   state?: RateLimitState | null;
   resource: RateResource;
+  host?: string | null;
   nowMs?: number;
 }): { allow: boolean; reason: string; disabledUntilMs: number } {
   const now = Number.isFinite(opts.nowMs as number)
@@ -304,8 +390,9 @@ export function shouldAllowGithubRequest(opts: {
     return { allow: false, reason: 'plugin-disabled', disabledUntilMs: 0 };
   }
   const state = normalizeRateLimitState(opts.state);
+  const bucket = readHostBucket(state, opts.host);
   const resource = opts.resource || 'core';
-  const until = Number(state.disabledUntil[resource]) || 0;
+  const until = Number(bucket.disabledUntil[resource]) || 0;
   if (until > now) {
     return {
       allow: false,
@@ -313,7 +400,7 @@ export function shouldAllowGithubRequest(opts: {
       disabledUntilMs: until,
     };
   }
-  const snap = state.snapshots[resource];
+  const snap = bucket.snapshots[resource];
   if (
     snap &&
     snap.remaining === 0 &&
@@ -332,18 +419,20 @@ export function shouldAllowGithubRequest(opts: {
 /** Merge a header snapshot into state (does not set disabledUntil). */
 export function withRateLimitSnapshot(
   prev: RateLimitState | null | undefined,
-  snapshot: RateLimitSnapshot | null
+  snapshot: RateLimitSnapshot | null,
+  host?: string | null
 ): RateLimitState {
   const state = normalizeRateLimitState(prev);
   if (!snapshot) return state;
   const resource = snapshot.resource;
-  return {
-    ...state,
+  const bucket = readHostBucket(state, host);
+  return writeHostBucket(state, host, {
+    ...bucket,
     snapshots: {
-      ...state.snapshots,
+      ...bucket.snapshots,
       [resource]: snapshot,
     },
-  };
+  });
 }
 
 /**
@@ -385,7 +474,8 @@ export function snapshotFromResourceBlock(
 export function withRateLimitEndpointPayload(
   prev: RateLimitState | null | undefined,
   json: unknown,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  host?: string
 ): RateLimitState {
   let state = normalizeRateLimitState(prev);
   if (!json || typeof json !== 'object') return state;
@@ -397,7 +487,7 @@ export function withRateLimitEndpointPayload(
   for (const r of RATE_LIMIT_RESOURCES) {
     const block = resources?.[r] ?? (r === 'core' ? root.rate : null);
     const snap = snapshotFromResourceBlock(r, block, nowMs);
-    if (snap) state = withRateLimitSnapshot(state, snap);
+    if (snap) state = withRateLimitSnapshot(state, snap, host);
   }
   return state;
 }
@@ -421,23 +511,52 @@ export function withRateLimit429(
   prev: RateLimitState | null | undefined,
   resource: RateResource,
   headers: HeaderSource,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  host?: string | null
 ): RateLimitState {
   const snap =
     parseRateLimitHeaders(headers, {
       fallbackResource: resource,
       nowMs,
     }) || null;
-  let state = withRateLimitSnapshot(prev, snap);
+  let state = withRateLimitSnapshot(prev, snap, host);
   const until = disableUntilMsFrom429(headers, nowMs);
-  state = {
-    ...state,
+  const bucket = readHostBucket(state, host);
+  state = writeHostBucket(state, host, {
+    ...bucket,
     disabledUntil: {
-      ...state.disabledUntil,
-      [resource]: Math.max(state.disabledUntil[resource] || 0, until),
+      ...bucket.disabledUntil,
+      [resource]: Math.max(bucket.disabledUntil[resource] || 0, until),
     },
-  };
+  });
   return state;
+}
+
+function clearBucketExpired(
+  bucket: RateLimitHostBucket,
+  nowMs: number,
+  opts: { forceResource?: RateResource | null; clearAll?: boolean }
+): RateLimitHostBucket {
+  if (opts.clearAll) {
+    return {
+      ...bucket,
+      disabledUntil: { core: 0, graphql: 0, search: 0 },
+    };
+  }
+  if (opts.forceResource) {
+    return {
+      ...bucket,
+      disabledUntil: {
+        ...bucket.disabledUntil,
+        [opts.forceResource]: 0,
+      },
+    };
+  }
+  const next = { ...bucket.disabledUntil };
+  for (const r of RATE_LIMIT_RESOURCES) {
+    if (next[r] > 0 && next[r] <= nowMs) next[r] = 0;
+  }
+  return { ...bucket, disabledUntil: next };
 }
 
 /**
@@ -449,26 +568,15 @@ export function clearExpiredRateDisables(
   opts: { forceResource?: RateResource | null; clearAll?: boolean } = {}
 ): RateLimitState {
   const state = normalizeRateLimitState(prev);
-  if (opts.clearAll) {
-    return {
-      ...state,
-      disabledUntil: { core: 0, graphql: 0, search: 0 },
-    };
+  const rootCleared = clearBucketExpired(state, nowMs, opts);
+  if (!state.byHost) {
+    return rootCleared;
   }
-  if (opts.forceResource) {
-    return {
-      ...state,
-      disabledUntil: {
-        ...state.disabledUntil,
-        [opts.forceResource]: 0,
-      },
-    };
+  const nextByHost: Record<string, RateLimitHostBucket> = {};
+  for (const [h, bucket] of Object.entries(state.byHost)) {
+    nextByHost[h] = clearBucketExpired(bucket, nowMs, opts);
   }
-  const next = { ...state.disabledUntil };
-  for (const r of RATE_LIMIT_RESOURCES) {
-    if (next[r] > 0 && next[r] <= nowMs) next[r] = 0;
-  }
-  return { ...state, disabledUntil: next };
+  return { ...rootCleared, byHost: nextByHost };
 }
 
 /** 0–100 for bar UI from remaining/limit. */

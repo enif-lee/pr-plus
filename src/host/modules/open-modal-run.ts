@@ -961,6 +961,9 @@
       }
 
       let detail = await coreP;
+      // Capture Stage-1 /issues/{n} status before `detail` is replaced by
+      // `current.detail` (toAppDetail projection omits ephemeral `_issueIdentityOk`).
+      const issueIdentityOk = detail?._issueIdentityOk;
       const coreMs = Math.round(
         (typeof performance !== 'undefined' && performance.now
           ? performance.now()
@@ -981,26 +984,26 @@
         detail = current.detail || detail;
       }
 
-      // Milestone identity recovery: do NOT pass the open AbortSignal — side
-      // finish / cancelAll races used to abort settle polls so hard reopen stuck
-      // on "No milestone" while GH still had the board (MB3).
+      // Milestone identity recovery: only poll when Stage-1 GET /issues/{n}
+      // failed (_issueIdentityOk === false). When /issues/{n} succeeded and
+      // returned milestone=null, avoid firing background REST polls on every
+      // normal PR that simply has no milestone.
       async function fetchIdentityDetailLoose() {
         if (!(globalThis as any).PRTreeFetch?.fetchPrDetail) return null;
         return (globalThis as any).PRTreeFetch.fetchPrDetail(owner, repo, number, {
           skipReviewThreads: true,
           fastIdentityOnly: true,
-          retryMilestone: true,
         });
       }
-      // Non-blocking background settle within e2e 45s wait window.
       if (
         openStill() &&
         current.detail &&
-        current.detail.milestone == null
+        current.detail.milestone == null &&
+        issueIdentityOk === false
       ) {
         const settleGen = gen;
         void (async () => {
-          const delays = [400, 900, 1800, 3500, 7000, 12000, 18000];
+          const delays = [600, 2000, 5000];
           for (let i = 0; i < delays.length; i++) {
             await new Promise((r) => setTimeout(r, delays[i]));
             if (
@@ -1029,6 +1032,9 @@
                   `[pr-plus] openModal phase=core-milestone-settle#${i + 1} ${owner}/${repo}#${number} ` +
                     `ms=${again.milestone?.title || again.milestone?.number || '?'}`
                 );
+                return;
+              }
+              if (again?._issueIdentityOk) {
                 return;
               }
             } catch {
@@ -1429,7 +1435,7 @@
                   owner,
                   repo,
                   number,
-                  { skipReviewThreads: true }
+                  { skipReviewThreads: true, fastIdentityOnly: true }
                 );
                 if (
                   settleGen === detailFetchGen &&
@@ -1461,6 +1467,10 @@
                   } catch {
                     /* soft */
                   }
+                  return;
+                }
+                if (again?._issueIdentityOk === true) {
+                  // Authoritative /issues/{n} returned milestone: null — stop polling.
                   return;
                 }
               } catch {

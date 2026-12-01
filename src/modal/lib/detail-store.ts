@@ -40,6 +40,7 @@ export const META_KEYS = [
   'headSha',
   'baseOwner',
   'baseRepo',
+  'repoId',
   'headOwner',
   'headRepo',
   'magicLinks',
@@ -135,6 +136,7 @@ export function createEmptyStore() {
     pendingReview: null as any,
     /** Tombstones from Discard / single delete — survive toAppDetail projection. */
     deletedReviewCommentIds: null as string[] | null,
+    deletedIssueCommentIds: null as string[] | null,
     deletedReviewBodies: null as string[] | null,
     dropPending: false,
     flags: {
@@ -523,6 +525,21 @@ export function fromAppDetail(flat: any) {
   // Host-data-first: live VPR / pending rows in the snapshot win over any
   // durable drop latch left in IDB after a prior Discard.
   hydrateDiscardedPendingBodies(flat);
+  if (flat._deletedIssueCommentIds != null) {
+    const src = flat._deletedIssueCommentIds;
+    const delIssue = new Set<string>();
+    if (src instanceof Set) {
+      for (const id of src) delIssue.add(String(id));
+    } else if (Array.isArray(src)) {
+      for (const id of src) if (id != null) delIssue.add(String(id));
+    }
+    store.deletedIssueCommentIds = delIssue.size ? [...delIssue] : null;
+    if (delIssue.size && Array.isArray(store.comments.items)) {
+      store.comments.items = store.comments.items.filter(
+        (c: any) => !c || c.id == null || !delIssue.has(String(c.id))
+      );
+    }
+  }
   let deletedIds = new Set<string>();
   if (flat._deletedReviewCommentIds != null) {
     const src = flat._deletedReviewCommentIds;
@@ -668,6 +685,9 @@ export function toAppDetail(store: any) {
     _deletedReviewCommentIds: Array.isArray(store.deletedReviewCommentIds)
       ? store.deletedReviewCommentIds.slice()
       : undefined,
+    _deletedIssueCommentIds: Array.isArray(store.deletedIssueCommentIds)
+      ? store.deletedIssueCommentIds.slice()
+      : undefined,
     _deletedReviewBodies: Array.isArray(store.deletedReviewBodies)
       ? store.deletedReviewBodies.slice()
       : undefined,
@@ -809,7 +829,14 @@ export function applyComments(store: any, comments: any, opts: ApplyOpts = {}) {
             : prevEvents.slice();
     }
   }
-  const incomingItems = Array.isArray(comments) ? comments : [];
+  const deletedIssueSet = new Set<string>(
+    Array.isArray(store.deletedIssueCommentIds)
+      ? store.deletedIssueCommentIds.map(String)
+      : []
+  );
+  const incomingItems = (Array.isArray(comments) ? comments : []).filter(
+    (c: any) => !c || c.id == null || !deletedIssueSet.has(String(c.id))
+  );
   // Progressive isolation: lagging empty page must not wipe painted issue
   // comments (or invent permanent empty via IDB) unless caller trusts empty.
   let items = incomingItems.slice();
@@ -818,7 +845,9 @@ export function applyComments(store: any, comments: any, opts: ApplyOpts = {}) {
     incomingItems.length === 0 &&
     prevItems.length > 0
   ) {
-    items = prevItems.slice();
+    items = prevItems.filter(
+      (c: any) => !c || c.id == null || !deletedIssueSet.has(String(c.id))
+    );
   }
   // GraphQL timelineItems pagination meta — keep prior when omit / null patch.
   let timelineMeta =

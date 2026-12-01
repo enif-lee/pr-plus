@@ -189,10 +189,75 @@ function createPrTreeApp(deps: any) {
     return numbers.slice().sort((a: any, b: any) => a - b).join(',');
   }
 
+  const MODAL_ROUTE_QUERY_KEYS = [
+    'prp_page',
+    'prp_number',
+    'prp_position',
+    'pr+page',
+    'pr page',
+    'pr+number',
+    'pr number',
+    'pr+position',
+    'pr position',
+  ];
+
+  function stripModalRouteSearch(search: any): string {
+    const raw = String(search || '');
+    if (!raw || raw === '?') return '';
+    try {
+      const params = new URLSearchParams(raw.startsWith('?') ? raw.slice(1) : raw);
+      for (const k of MODAL_ROUTE_QUERY_KEYS) {
+        while (params.has(k)) params.delete(k);
+      }
+      const qs = params.toString();
+      return qs ? `?${qs}` : '';
+    } catch {
+      return raw;
+    }
+  }
+
+  function stripModalRouteHref(href: any): string {
+    try {
+      const u = new URL(String(href || ''), window.location?.origin || 'https://github.com');
+      return `${u.origin}${u.pathname}${stripModalRouteSearch(u.search)}`;
+    } catch {
+      return String(href || '');
+    }
+  }
+
+  function isModalHostOpen(): boolean {
+    try {
+      const host = document.getElementById('prp-modal-host');
+      if (host && host.childElementCount > 0) return true;
+      const embed = document.getElementById('prp-page-embed');
+      if (embed && embed.childElementCount > 0) return true;
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+
+  function isInsidePrModalHost(node: any): boolean {
+    let cur = node;
+    while (cur) {
+      if (
+        cur.id === 'prp-modal-host' ||
+        cur.id === 'prp-page-embed' ||
+        cur.id === 'prp-onboarding'
+      ) {
+        return true;
+      }
+      cur = cur.parentNode || cur.host || null;
+    }
+    return false;
+  }
+
   function currentPullsContext() {
     const path = window.location.pathname;
-    // Include search so filter/query changes re-sync.
-    const pathWithQuery = `${path}${window.location.search || ''}`;
+    // Include GitHub filter/query params, but strip prp_* modal route params so
+    // modal open / tab switch / comment focus never triggers a full /pulls re-fetch.
+    const cleanSearch = stripModalRouteSearch(window.location.search || '');
+    const pathWithQuery = `${path}${cleanSearch}`;
     if (!path.includes('/pulls')) return null;
     const repoInfo = parseRepoFromPathname(path);
     if (!repoInfo) return null;
@@ -689,10 +754,17 @@ function createPrTreeApp(deps: any) {
   }
 
   function watchPullsPage() {
-    const observer = new MutationObserver(() => {
-      // This observer only owns /pulls. Ignore pr+ React commits on PR pages.
+    const observer = new MutationObserver((records) => {
+      // This observer only owns /pulls. Ignore pr+ React commits inside modal/embed.
       if (!currentPullsContext()) return;
       if (Date.now() < suppressObserverUntil) return;
+      if (
+        Array.isArray(records) &&
+        records.length > 0 &&
+        records.every((r) => isInsidePrModalHost(r.target))
+      ) {
+        return;
+      }
       scheduleSync(200);
     });
 
@@ -734,19 +806,20 @@ function createPrTreeApp(deps: any) {
 
     // Location polling catches Turbo/soft-nav that skip events.
     const hrefPoll = window.setInterval(() => {
-      const href = window.location.href;
+      const href = stripModalRouteHref(window.location.href);
       if (href !== lastLocationHref) {
         lastLocationHref = href;
         scheduleSync(50);
         return;
       }
       if (!currentPullsContext()) return;
+      if (isModalHostOpen()) return;
       if (needsReapply() || !document.getElementById(PR_TREE_TOGGLE_ID)) {
         scheduleSync(0);
       }
     }, 1000);
 
-    lastLocationHref = window.location.href;
+    lastLocationHref = stripModalRouteHref(window.location.href);
 
     return {
       observer,

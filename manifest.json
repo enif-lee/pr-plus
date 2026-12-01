@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "102",
   "name": "__MSG_extName__",
-  "version": "1.13.3",
+  "version": "1.14.0",
   "default_locale": "en",
   "description": "__MSG_extDescription__",
   "icons": {
@@ -18,6 +18,7 @@
   "host_permissions": [
     "https://github.com/*",
     "https://api.github.com/*",
+    "https://uploads.github.com/*",
     "https://linear.app/*",
     "https://*.linear.app/*"
   ],

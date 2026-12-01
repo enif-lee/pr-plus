@@ -394,12 +394,6 @@ import { LocaleProvider } from '../lib/locale-context';
 import { formatMessage } from '../lib/i18n';
 import { buildStackStrip, buildStackPathModel } from '../lib/ui-polish';
 import {
-  mergeCommentsById,
-  advanceCommentsMeta,
-  sinceCursorFromMeta,
-  DEFAULT_COMMENT_PAGE_SIZE,
-} from '../lib/comments-page';
-import {
   filterSelectOptions,
   buildPeopleOptions,
   buildLabelOptions,
@@ -770,122 +764,6 @@ export function PrModalApp({
     ghCommitRouteAppliedRef.current = null;
     selectionInteractedRef.current = false;
   }, [prIdentity]);
-
-  // Lazy-load remaining comment / review-comment pages (offset) then since-refresh.
-  useEffect(() => {
-    if (!open || !detail?.owner || !detail?.repo || !detail?.number) return undefined;
-    const api = globalThis.PRTreeFetch;
-    if (!api?.fetchPrCommentsPage) return undefined;
-    const gen = ++commentPrefetchGenRef.current;
-    let cancelled = false;
-
-    async function loadKind(kind: 'issue' | 'review') {
-      const metaKey = kind === 'issue' ? 'commentsMeta' : 'reviewCommentsMeta';
-      const listKey = kind === 'issue' ? 'comments' : 'reviewComments';
-      let guard = 0;
-      // Accumulate pages in detailRef then one host write — avoid thrashing UI focus.
-      let snap = detailRef.current || detailProp;
-      if (!snap) return;
-      while (!cancelled && gen === commentPrefetchGenRef.current && guard < 40) {
-        guard += 1;
-        snap = detailRef.current || snap;
-        const meta = snap[metaKey] || {};
-        if (!meta.hasMore || !meta.nextPage) break;
-        try {
-          const page = await api.fetchPrCommentsPage(snap.owner, snap.repo, snap.number, {
-            kind,
-            page: meta.nextPage,
-            perPage: meta.perPage || DEFAULT_COMMENT_PAGE_SIZE,
-            order: meta.order || undefined,
-            preferNewest: false,
-          });
-          if (cancelled || gen !== commentPrefetchGenRef.current) return;
-          const tomb =
-            listKey === 'reviewComments'
-              ? snap._deletedReviewCommentIds
-              : snap._deletedIssueCommentIds;
-          const merged = mergeCommentsById(
-            snap[listKey] || [],
-            page?.items || [],
-            tomb
-          );
-          snap = {
-            ...snap,
-            [listKey]: merged,
-            [metaKey]: advanceCommentsMeta(snap[metaKey], page?.meta, merged.length),
-          };
-          detailRef.current = snap;
-          if (!page?.meta?.hasMore) break;
-        } catch {
-          break;
-        }
-      }
-      if (snap && !cancelled && gen === commentPrefetchGenRef.current) {
-        applyDomainDetailToHost(snap);
-      }
-    }
-
-    // Defer so conversation paints first page immediately
-    const t = window.setTimeout(() => {
-      void (async () => {
-        await loadKind('issue');
-        await loadKind('review');
-        if (cancelled || gen !== commentPrefetchGenRef.current) return;
-        let snap = detailRef.current || detailProp;
-        if (!snap || !api.fetchPrCommentsPage) return;
-        for (const kind of ['issue', 'review'] as const) {
-          const metaKey = kind === 'issue' ? 'commentsMeta' : 'reviewCommentsMeta';
-          const listKey = kind === 'issue' ? 'comments' : 'reviewComments';
-          const since = sinceCursorFromMeta(snap[metaKey]);
-          if (!since) continue;
-          try {
-            const page = await api.fetchPrCommentsPage(snap.owner, snap.repo, snap.number, {
-              kind,
-              page: 1,
-              perPage: DEFAULT_COMMENT_PAGE_SIZE,
-              since,
-            });
-            if (cancelled || gen !== commentPrefetchGenRef.current) return;
-            if (!page?.items?.length) continue;
-            const tomb =
-              listKey === 'reviewComments'
-                ? snap._deletedReviewCommentIds
-                : snap._deletedIssueCommentIds;
-            const merged = mergeCommentsById(
-              snap[listKey] || [],
-              page.items,
-              tomb
-            );
-            snap = {
-              ...snap,
-              [listKey]: merged,
-              [metaKey]: {
-                ...(snap[metaKey] || {}),
-                newestCreatedAt:
-                  page.meta?.newestCreatedAt || snap[metaKey]?.newestCreatedAt,
-                maxId: page.meta?.maxId ?? snap[metaKey]?.maxId,
-                loadedCount: merged.length,
-              },
-            };
-            detailRef.current = snap;
-          } catch {
-            /* ignore incremental errors */
-          }
-        }
-        if (snap && !cancelled && gen === commentPrefetchGenRef.current) {
-          applyDomainDetailToHost(snap);
-        }
-      })();
-    }, 400);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(t);
-    };
-    // Key only by open + PR identity. Do NOT depend on commentsMeta.hasMore —
-    // host write-through after each prefetch would re-fire this effect and thrash.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- host-data-first: meta patches must not restart prefetch
-  }, [open, prIdentity]);
 
   // --- Zustand-owned interactive UI (selective subscriptions) ---
   const layoutMode = useModalStore((s) => s.layoutMode);

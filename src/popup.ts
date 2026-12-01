@@ -946,6 +946,25 @@ addHostAccountBtn?.addEventListener('click', async () => {
   addHostAccountBtn.disabled = true;
   setEnterpriseStatus(isUpdate ? 'Updating PAT…' : 'Saving…');
   try {
+    // Request optional host permissions inside the popup click user-gesture
+    // turn (MV3 rejects chrome.permissions.request when invoked from a SW).
+    let gesturePermGranted: boolean | null = null;
+    if (typeof chrome !== 'undefined' && chrome.permissions?.request) {
+      const reqOrigins = [`https://${host}/*`];
+      if (host.endsWith('.ghe.com') && !host.startsWith('api.') && !host.startsWith('uploads.')) {
+        reqOrigins.push(`https://api.${host}/*`, `https://uploads.${host}/*`);
+      }
+      gesturePermGranted = await new Promise<boolean>((resolve) => {
+        try {
+          chrome.permissions.request({ origins: reqOrigins }, (granted: any) => {
+            void chrome.runtime?.lastError;
+            resolve(Boolean(granted));
+          });
+        } catch {
+          resolve(false);
+        }
+      });
+    }
     const res = await send({
       type: 'PR_TREE_HOST_ACCOUNT_ADD',
       host,
@@ -959,7 +978,7 @@ addHostAccountBtn?.addEventListener('click', async () => {
   // @ts-expect-error classic content-script dynamic shapes
     enterpriseTokenInput.value = '';
     renderHostAccounts(res.accounts || []);
-    const perm = res.permission;
+    const perm = gesturePermGranted === true ? { granted: true } : res.permission;
     const reg = res.contentScripts;
     if (perm && perm.granted === false) {
       setEnterpriseStatus(

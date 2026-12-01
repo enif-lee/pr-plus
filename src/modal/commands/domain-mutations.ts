@@ -1027,7 +1027,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         /* ignore */
       }
       let stripped: any = null;
-      applyDomainDetail((prev: any) => {
+      const stripAck = applyDomainDetail((prev: any) => {
         stripped =
           typeof d.stripPendingReviewFromDetail === 'function'
             ? d.stripPendingReviewFromDetail(prev)
@@ -1042,8 +1042,8 @@ export function installPrModalMutations(d: Record<string, any>) {
               : prev;
         return stripped;
       });
-      // Write-through host: null VPR + filtered comments (set-authority; no latch).
-      if (stripped) {
+      // Write-through host only if applyDomainDetail skipped (already stripped on ref).
+      if (stripped && stripAck.status === 'skipped') {
         void patchHostDetail({
           viewerPendingReview: null,
           reviewComments: stripped.reviewComments,
@@ -1064,13 +1064,16 @@ export function installPrModalMutations(d: Record<string, any>) {
       // pre-discard snapshot. Host live PENDING (if delete failed/recreated)
       // wins via settled set-authority on the next core/threads apply.
       let post: any = null;
-      applyDomainDetail((prev: any) => {
+      const postAck = applyDomainDetail((prev: any) => {
         post =
           typeof d.stripPendingReviewFromDetail === 'function'
             ? d.stripPendingReviewFromDetail(prev)
             : prev;
         return post;
       });
+      // Always notify host with viewerPendingReview: null + reviewComments so
+      // detail-on-patch's discardPatch invalidation runs even when onRefresh
+      // already cleared pending and applyDomainDetail only shipped tombstones.
       if (post) {
         void patchHostDetail({
           viewerPendingReview: null,
@@ -1083,6 +1086,7 @@ export function installPrModalMutations(d: Record<string, any>) {
             : {}),
         });
       }
+      void postAck;
     } catch (err: any) {
       d.setActionMsg(err?.message || String(err));
     } finally {
@@ -1349,8 +1353,9 @@ export function installPrModalMutations(d: Record<string, any>) {
         mergeable: false,
         merged: false,
       };
-      applyDomainDetail((d: any) => (d ? { ...d, ...closedPatch } : d));
-      void patchHostDetail(closedPatch);
+      if (applyDomainDetail((d: any) => (d ? { ...d, ...closedPatch } : d)).status === 'skipped') {
+        void patchHostDetail(closedPatch);
+      }
       // Return to the pulls list (centered modal and side sheet).
       d.requestClose();
       try {
@@ -1384,17 +1389,21 @@ export function installPrModalMutations(d: Record<string, any>) {
         merged: false,
         mergeable: null as boolean | null,
       };
-      applyDomainDetail((d: any) => (d ? { ...d, ...openPatch } : d));
-      void patchHostDetail(openPatch);
+      if (applyDomainDetail((d: any) => (d ? { ...d, ...openPatch } : d)).status === 'skipped') {
+        void patchHostDetail(openPatch);
+      }
       try {
         await d.onRefresh?.();
       } catch {
         /* best-effort */
       }
-      applyDomainDetail((d: any) =>
-        d ? { ...d, state: 'open', merged: false } : d
-      );
-      void patchHostDetail({ state: 'open', merged: false });
+      if (
+        applyDomainDetail((d: any) =>
+          d ? { ...d, state: 'open', merged: false } : d
+        ).status === 'skipped'
+      ) {
+        void patchHostDetail({ state: 'open', merged: false });
+      }
     } catch (err) {
       d.setActionMsg(err?.message || String(err));
     } finally {
@@ -1429,19 +1438,22 @@ export function installPrModalMutations(d: Record<string, any>) {
             : [],
         [renameEv]
       );
-      applyDomainDetail((prev: any) =>
-        prev
-          ? {
-              ...prev,
-              title,
-              timelineEvents,
-            }
-          : prev
-      );
-      void patchHostDetail({
-        title,
-        timelineEvents,
-      });
+      if (
+        applyDomainDetail((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                title,
+                timelineEvents,
+              }
+            : prev
+        ).status === 'skipped'
+      ) {
+        void patchHostDetail({
+          title,
+          timelineEvents,
+        });
+      }
       // Timeline-only convergence — never full soft-refresh after known title write.
       void refreshTimelineEvents();
     } catch (err) {
@@ -1471,8 +1483,13 @@ export function installPrModalMutations(d: Record<string, any>) {
     // Pessimistic: draft flag + host cache only after API success; re-assert after
     // refresh so SWR/IDB cannot resurrect pre-write draft.
     const applyDraft = (draft: boolean) => {
-      applyDomainDetail((prev: any) => (prev ? { ...prev, draft: Boolean(draft) } : prev));
-      void patchHostDetail({ draft: Boolean(draft) });
+      if (
+        applyDomainDetail((prev: any) =>
+          prev ? { ...prev, draft: Boolean(draft) } : prev
+        ).status === 'skipped'
+      ) {
+        void patchHostDetail({ draft: Boolean(draft) });
+      }
     };
     d.setActionBusy(true);
     d.setActionMsg('');
@@ -1563,8 +1580,12 @@ export function installPrModalMutations(d: Record<string, any>) {
         draft: false,
       };
       const applyMerged = () => {
-        applyDomainDetail((d: any) => (d ? { ...d, ...mergedPatch } : d));
-        void patchHostDetail(mergedPatch);
+        if (
+          applyDomainDetail((d: any) => (d ? { ...d, ...mergedPatch } : d))
+            .status === 'skipped'
+        ) {
+          void patchHostDetail(mergedPatch);
+        }
       };
       applyMerged();
       try {
@@ -1625,7 +1646,6 @@ export function installPrModalMutations(d: Record<string, any>) {
     applyDomainDetail((prev: any) =>
       prev ? { ...prev, subscribed: nextSubscribed } : prev
     );
-    void patchHostDetail({ subscribed: nextSubscribed });
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
@@ -1674,16 +1694,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('');
       // Keep optimistic value — skip full refresh (stale subscription can clobber UI)
     } catch (err) {
-      applyDomainDetail((prev: any) =>
-        prev
-          ? {
-              ...prev,
-              subscribed:
-                typeof prevSubscribed === 'boolean' ? prevSubscribed : !nextSubscribed,
-            }
-          : prev
-      );
-      void patchHostDetail({ subscribed: typeof prevSubscribed === 'boolean' ? prevSubscribed : !nextSubscribed });
+      const revertVal =
+        typeof prevSubscribed === 'boolean' ? prevSubscribed : !nextSubscribed;
+      if (
+        applyDomainDetail((prev: any) =>
+          prev ? { ...prev, subscribed: revertVal } : prev
+        ).status === 'skipped'
+      ) {
+        void patchHostDetail({ subscribed: revertVal });
+      }
       d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);

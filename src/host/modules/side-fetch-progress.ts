@@ -452,11 +452,12 @@
         });
         return res?.ok ? res.row || null : null;
       },
-      set: async (key: string, value: unknown) => {
+      set: async (key: string, value: unknown, opts?: { preSanitized?: boolean }) => {
         await sendDetailCacheRpc({
           type: 'PR_TREE_DETAIL_CACHE_SET',
           key,
           value,
+          preSanitized: Boolean(opts?.preSanitized),
         });
       },
       delete: async (key: string) => {
