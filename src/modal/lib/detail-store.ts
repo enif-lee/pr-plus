@@ -147,10 +147,6 @@ export function createEmptyStore() {
   };
 }
 
-export function cloneStore(store: any) {
-  return store ? JSON.parse(JSON.stringify(store)) : createEmptyStore();
-}
-
 export function pickMeta(flat: Record<string, any> | null | undefined): Record<string, any> {
   if (!flat || typeof flat !== 'object') return {};
   const out: Record<string, any> = {};
@@ -563,8 +559,7 @@ export function fromAppDetail(flat: any) {
       return true;
     }
     if (deletedIds.has(String(c.id)) && !(c.pending && liveVpr)) return false;
-    if (!liveVpr && isDiscardedPendingBody(flat, c?.body)) {
-      deletedIds.add(String(c.id));
+    if (!liveVpr && isDiscardedPendingBody(flat, c?.body, c)) {
       return false;
     }
     return true;
@@ -821,9 +816,14 @@ export function applyComments(store: any, comments: any, opts: ApplyOpts = {}) {
       for (const e of incoming) {
         if (e && e.id != null) byId.set(String(e.id), e);
       }
+      // Id-less events cannot be unioned: take them from the newest list only
+      // (concatenating both duplicated them on every re-apply).
+      const idless = (incoming.length ? incoming : prevEvents).filter(
+        (e: any) => e && e.id == null
+      );
       timelineEvents =
-        byId.size > 0
-          ? [...byId.values()]
+        byId.size > 0 || idless.length > 0
+          ? [...byId.values(), ...idless]
           : incoming.length
             ? incoming.slice()
             : prevEvents.slice();
@@ -942,10 +942,12 @@ export function mergeProgressiveSidesIntoFlat(prevFlat: any, nextFlat: any): any
     ? nextFlat.reviewComments
     : [];
   if (prevTh.length > nextTh.length || prevRc.length > nextRc.length) {
-    if (prevTh.length >= nextTh.length) out.reviewThreads = prevTh.slice();
+    const prevWonThreads = prevTh.length >= nextTh.length;
+    if (prevWonThreads) out.reviewThreads = prevTh.slice();
     // Prefer longer prev for progressive incomplete next — but never re-win
     // IDB/cache empty "user"/No content ghosts over a cleaner network snapshot.
-    if (prevRc.length >= nextRc.length) {
+    const prevWonComments = prevRc.length >= nextRc.length;
+    if (prevWonComments) {
       const remoteAuth =
         nextRc.length > 0 ||
         Boolean(nextSettled.reviews) ||
@@ -959,10 +961,10 @@ export function mergeProgressiveSidesIntoFlat(prevFlat: any, nextFlat: any): any
         { remoteAuthoritative: remoteAuth }
       );
     }
-    if (prevFlat.reviewThreadsMeta != null) {
+    if (prevWonThreads && prevFlat.reviewThreadsMeta != null) {
       out.reviewThreadsMeta = prevFlat.reviewThreadsMeta;
     }
-    if (prevFlat.reviewCommentsMeta != null) {
+    if (prevWonComments && prevFlat.reviewCommentsMeta != null) {
       out.reviewCommentsMeta = prevFlat.reviewCommentsMeta;
     }
     // PENDING: do not resurrect discarded viewer pending from longer local/IDB
@@ -1089,12 +1091,19 @@ export function applyThreadsFromMergedDetail(store: any, mergedFlat: any) {
       if (c?.pending && c.id != null) deleted.delete(String(c.id));
     }
   }
-  const noVpr = !(
-    store.pendingReview?.id ||
-    mergedFlat.viewerPendingReview?.id ||
-    livePending
-  );
+  const incomingVpr =
+    mergedFlat.viewerPendingReview !== undefined
+      ? mergedFlat.viewerPendingReview
+      : store.pendingReview;
+  const noVpr = !(incomingVpr?.id || livePending);
   if (deleted.size || noVpr) {
+    const storeBodyCtx = {
+      owner: store.meta?.owner,
+      repo: store.meta?.repo,
+      number: store.meta?.number,
+      viewerLogin: mergedFlat.viewerLogin ?? store.meta?.viewerLogin,
+      _deletedReviewBodies: store.deletedReviewBodies,
+    };
     reviewComments = (Array.isArray(reviewComments) ? reviewComments : []).filter(
       (c: any) => {
         if (!c || c.id == null) return false;
@@ -1106,18 +1115,9 @@ export function applyThreadsFromMergedDetail(store: any, mergedFlat: any) {
         if (deleted.has(String(c.id))) return false;
         if (
           !c.pending &&
-          (isDiscardedPendingBody(mergedFlat, c.body) ||
-            isDiscardedPendingBody(
-              {
-                owner: store.meta?.owner,
-                repo: store.meta?.repo,
-                number: store.meta?.number,
-                _deletedReviewBodies: store.deletedReviewBodies,
-              },
-              c.body
-            ))
+          (isDiscardedPendingBody(mergedFlat, c.body, c) ||
+            isDiscardedPendingBody(storeBodyCtx, c.body, c))
         ) {
-          deleted.add(String(c.id));
           return false;
         }
         // Drop PENDING / demoted pendingReviewId rows without id-tombs.
@@ -1161,7 +1161,14 @@ export function applyThreadsFromMergedDetail(store: any, mergedFlat: any) {
       (Array.isArray(reviewComments) && reviewComments.length > 0),
   };
   if (mergedFlat.viewerPendingReview !== undefined) {
-    store.pendingReview = noVpr ? null : mergedFlat.viewerPendingReview;
+    if (noVpr) {
+      store.pendingReview = null;
+    } else if (mergedFlat.viewerPendingReview) {
+      store.pendingReview = mergedFlat.viewerPendingReview;
+    } else {
+      const pid = (reviewComments || []).find((c: any) => c?.pending)?.pendingReviewId;
+      store.pendingReview = pid != null ? { id: pid } : store.pendingReview || null;
+    }
   } else if (livePending && !store.pendingReview) {
     const pid = (reviewComments || []).find((c: any) => c?.pending)?.pendingReviewId;
     if (pid != null) store.pendingReview = { id: pid };

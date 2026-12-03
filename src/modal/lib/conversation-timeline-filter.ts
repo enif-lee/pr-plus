@@ -68,10 +68,13 @@ export function normalizeTimelineVisibility(
     if (typeof src[id] === 'boolean') out[id] = src[id] as boolean;
   }
 
-  // Legacy migration when new keys absent.
-  const hasNewKey = TIMELINE_CATEGORY_IDS.some((id) => typeof src[id] === 'boolean');
-  if (!hasNewKey) {
-    const anyLegacy = [...LEGACY_EVENT_KEYS, ...LEGACY_PARTICIPANT_KEYS, 'comments'].some(
+  // Legacy migration when new category keys (events/participants/review-threads) are absent.
+  // Note: 'comments' existed in both schemas, so its presence alone does not mean new schema.
+  const hasNewOnlyKey = (['events', 'participants', 'review-threads'] as const).some(
+    (id) => typeof src[id] === 'boolean'
+  );
+  if (!hasNewOnlyKey) {
+    const anyLegacy = [...LEGACY_EVENT_KEYS, ...LEGACY_PARTICIPANT_KEYS].some(
       (k) => typeof src[k] === 'boolean'
     );
     if (anyLegacy) {

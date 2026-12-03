@@ -74,6 +74,31 @@ export function MarkdownComposer({
   /** When kind+query stays the same, keep menuIndex (arrow keys must not reset). */
   const menuKeyRef = useRef('');
   const mentionDir = useMentionableDirectory(mentionCandidates);
+  /** Last rendered textarea height (px): Preview keeps the box, Write restores it. */
+  const taHeightRef = useRef<number | null>(null);
+  /** Height the user dragged the resize handle to; autosize never shrinks below it. */
+  const userHeightRef = useRef<number | null>(null);
+
+  /** Grow the textarea with its line count, up to 60% of the viewport, then scroll. */
+  function autosizeTextarea() {
+    const el = taRef.current;
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const border =
+      (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    el.style.height = 'auto';
+    const content = el.scrollHeight + border;
+    const max = Math.max(160, Math.round((window.innerHeight || 800) * 0.6));
+    const next = Math.min(Math.max(content, userHeightRef.current || 0), max);
+    el.style.height = `${next}px`;
+    el.style.overflowY = content > max ? 'auto' : 'hidden';
+    taHeightRef.current = next;
+  }
+
+  useLayoutEffect(() => {
+    if (!String(value || '')) userHeightRef.current = null;
+    if (tab === 'write') autosizeTextarea();
+  }, [value, tab]);
 
   useEffect(() => {
     setMenu((prev: any) => {
@@ -338,6 +363,9 @@ export function MarkdownComposer({
   }
 
   function selectTab(next: 'write' | 'preview') {
+    if (next === 'preview' && taRef.current) {
+      taHeightRef.current = taRef.current.offsetHeight || taHeightRef.current;
+    }
     clearBlurTimer();
     setTab(next);
     setFocused(true);
@@ -715,6 +743,14 @@ export function MarkdownComposer({
             }
             onKeyDown={onComposerKeyDown}
             onPaste={onPaste}
+            onPointerUp={(e) => {
+              // Resize-handle drag: remember the user's height.
+              const h = e.currentTarget.offsetHeight;
+              if (taHeightRef.current != null && Math.abs(h - taHeightRef.current) > 1) {
+                userHeightRef.current = h;
+                taHeightRef.current = h;
+              }
+            }}
           />
           {menu?.items?.length && menuPos && typeof document !== 'undefined'
             ? createPortal(
@@ -848,6 +884,11 @@ export function MarkdownComposer({
         <div
           className="prp-mdc__preview"
           tabIndex={-1}
+          style={
+            taHeightRef.current
+              ? { minHeight: taHeightRef.current, boxSizing: 'border-box' }
+              : undefined
+          }
           onMouseDown={() => {
             clearBlurTimer();
             setFocused(true);

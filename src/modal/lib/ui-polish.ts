@@ -3,38 +3,6 @@
  * Pure helpers for modal UI polish: unique people, entity URLs, magic links, stack strip.
  */
 
-export function uniqueLogins(list: any) {
-  const out = [];
-  const seen = new Set();
-  for (const item of list || []) {
-    const login =
-      typeof item === 'string'
-        ? item
-        : item?.login || item?.author || item?.name || '';
-    const raw = String(login || '').trim();
-    if (!raw) continue;
-    const key = raw.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(raw);
-  }
-  return out;
-}
-
-/**
- * One row per author (last review wins) for review-status lists.
- * @param {Array<{ author?: string, state?: string, id?: * }>} reviews
- */
-export function uniqueReviewsByAuthor(reviews: any) {
-  const by = new Map();
-  for (const r of reviews || []) {
-    if (!r || !r.author) continue;
-    const key = String(r.author).toLowerCase();
-    by.set(key, r);
-  }
-  return [...by.values()];
-}
-
 /**
  * Public GitHub avatar URL for a login (no API required).
  * size is the requested pixel width (GitHub serves a square PNG).

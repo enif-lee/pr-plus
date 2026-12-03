@@ -186,11 +186,12 @@ export function replaceNewestTimelineWindow(
     const k = timelineItemKey(it, i);
     if (nextIds.has(k)) continue;
     const ms = timelineItemMs(it);
+    // Keep rows at or before windowMinMs (<= preserves same-second boundary ties)
     if (
       Number.isFinite(windowMinMs) &&
       windowMinMs !== Infinity &&
       ms > 0 &&
-      ms < windowMinMs
+      ms <= windowMinMs
     ) {
       keptOlder.push(it);
     }
@@ -379,36 +380,6 @@ export function itemTimestampMs(it: any): number | null {
 }
 
 /**
- * Oldest timestamp among timeline-native rows (issue comments + system events).
- * Used as coverage floor for mid-gap placement after threads full-load.
- */
-export function timelineCoverageEndAtFromItems(items: any[]): string | null {
-  let best: string | null = null;
-  let bestMs = Infinity;
-  for (const it of Array.isArray(items) ? items : []) {
-    if (!it) continue;
-    const kind = String(it.kind || it.type || '').toLowerCase();
-    // Review threads / groups are NOT timelineItems coverage — they can
-    // extend older after Diff full-load while comments/events stay partial.
-    if (
-      kind === 'review-thread' ||
-      kind === 'review-group' ||
-      kind === 'review' ||
-      kind === 'pending-review'
-    ) {
-      continue;
-    }
-    const ms = itemTimestampMs(it);
-    if (ms == null) continue;
-    if (ms < bestMs) {
-      bestMs = ms;
-      best = String(it.at || it.createdAt || it.submittedAt || '').trim() || null;
-    }
-  }
-  return best;
-}
-
-/**
  * Min ISO among raw comment/event arrays (for host timelineMeta.coverageEndAt).
  */
 export function minTimelineCoverageEndAt(
@@ -525,6 +496,10 @@ export function singleCursorReviewThreadsMeta(page: any, prev: any = null) {
       : false;
   const hasNewer =
     dir === 'oldest' ? Boolean(page?.hasNextPage) && hiddenCount > 0 : false;
+  const effectiveHasOlder =
+    hasOlder || (dir === 'newest' && Boolean(page?.hasPreviousPage));
+  const effectiveHasNewer =
+    hasNewer || (dir === 'oldest' && Boolean(page?.hasNextPage));
   return {
     totalCount,
     hiddenCount,
@@ -533,15 +508,16 @@ export function singleCursorReviewThreadsMeta(page: any, prev: any = null) {
     pagesLoaded: 1,
     newestStartCursor: page?.startCursor || null,
     newestEndCursor: page?.endCursor || null,
-    hasOlder: hasOlder || (dir === 'newest' && Boolean(page?.hasPreviousPage)),
+    hasOlder: effectiveHasOlder,
     oldestStartCursor: null as any,
     oldestEndCursor: null as any,
     /** Dual-window retired — always false in product path */
     hasNewerFromOldest: false,
     newestThreadIds: threads.map((t: any) => t.threadNodeId).filter(Boolean),
     oldestThreadIds: [] as any[],
-    hasMore: hiddenCount > 0 || hasOlder || hasNewer,
-    endCursor: page?.startCursor || null,
+    hasMore: hiddenCount > 0 || effectiveHasOlder || effectiveHasNewer,
+    endCursor:
+      dir === 'oldest' ? page?.endCursor || null : page?.startCursor || null,
     direction: dir,
     source: page?.source || 'graphql',
   };

@@ -353,12 +353,48 @@ export function injectRateLimitCostFieldLocal(query: any): string {
   // Query-only field — mutations (resolveReviewThread, …) reject rateLimit
   if (/\bmutation\b/i.test(q)) return q;
   const trimmed = q.replace(/\s+$/, '');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (lastBrace < 0) return q;
+  let depth = 0;
+  let closeBrace = -1;
+  let inStr = false;
+  let inComment = false;
+  let headerStart = 0;
+  let trackingQueryOp = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (inComment) {
+      if (ch === '\n' || ch === '\r') inComment = false;
+      continue;
+    }
+    if (inStr) {
+      if (ch === '\\') { i += 1; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '#') { inComment = true; continue; }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') {
+      if (depth === 0) {
+        const header = trimmed
+          .slice(headerStart, i)
+          .replace(/#[^\r\n]*/g, '')
+          .trim();
+        trackingQueryOp = !/^(fragment|mutation|subscription)\b/i.test(header);
+      }
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        if (trackingQueryOp) { closeBrace = i; break; }
+        headerStart = i + 1;
+      }
+    }
+  }
+  if (closeBrace < 0) closeBrace = trimmed.lastIndexOf('}');
+  if (closeBrace < 0) return q;
   return (
-    trimmed.slice(0, lastBrace) +
+    trimmed.slice(0, closeBrace) +
     '\n  rateLimit { cost remaining used limit resetAt }\n' +
-    trimmed.slice(lastBrace)
+    trimmed.slice(closeBrace)
   );
 }
 

@@ -236,7 +236,3 @@ export function resolveEffectiveGithubLocale(
   }
   return resolveEffectiveLocale(preferred, signals);
 }
-
-export function isSupportedLocale(value: string | null | undefined): value is AppLocale {
-  return value != null && SUPPORTED_SET.has(String(value));
-}

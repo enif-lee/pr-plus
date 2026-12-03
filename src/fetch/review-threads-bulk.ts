@@ -226,16 +226,18 @@ export function dropReviewThreadsFromDetail(detail: any, threadNodeIds: any) {
     (Array.isArray(list) ? list : [])
       .map(String)
       .filter((id) => id && !drop.has(id));
+  const prevThLen = Array.isArray(detail.reviewThreads) ? detail.reviewThreads.length : 0;
+  const actuallyRemoved = Math.max(0, prevThLen - reviewThreads.length);
   const loadedThreadCount = reviewThreads.length;
   const totalCount = Math.max(
     0,
     Number(prevMeta.totalCount) || loadedThreadCount
   );
-  // Prefer shrinking total when we know threads vanished (never inflate)
+  // Prefer shrinking total by the number of threads actually removed (idempotent)
   const nextTotal =
     Number.isFinite(Number(prevMeta.totalCount)) &&
-    Number(prevMeta.totalCount) >= drop.size
-      ? Math.max(loadedThreadCount, Number(prevMeta.totalCount) - drop.size)
+    Number(prevMeta.totalCount) >= actuallyRemoved
+      ? Math.max(loadedThreadCount, Number(prevMeta.totalCount) - actuallyRemoved)
       : totalCount;
   const hiddenCount = Math.max(0, nextTotal - loadedThreadCount);
 
@@ -454,9 +456,12 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
       /* fall through */
     }
     if (!reviewComments) {
-      // Fallback: drop refreshed threads then append (may reorder)
+      // Fallback: drop refreshed threads (keeping live pending replies) then append
       baseRc = prevRc.filter(
-        (c: any) => !c?.threadNodeId || !refreshed.has(String(c.threadNodeId))
+        (c: any) =>
+          Boolean(c?.pending) ||
+          !c?.threadNodeId ||
+          !refreshed.has(String(c.threadNodeId))
       );
       reviewComments = mergePendingReviewComments(baseRc, page?.comments || []);
     }
@@ -480,6 +485,8 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
       if (pageThreadIds.size) {
         baseRc = baseRc.filter((c: any) => {
           if (!c) return false;
+          // Preserve viewer's live pending replies when a shell preview arrives
+          if (c.pending) return true;
           const tid = c.threadNodeId != null ? String(c.threadNodeId) : '';
           if (tid.startsWith('rest-thread-')) return false;
           if (pageThreadIds.has(tid)) return false;
@@ -594,7 +601,7 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
         ...prevT,
         ...t,
       };
-      // GraphQL shell defer: page.commentsLoaded false wins over prior REST paint
+      // GraphQL shell defer: explicit commentsLoaded:false never promotes to true
       if (
         page?.source === 'graphql' &&
         t.commentsLoaded === false &&
@@ -603,13 +610,12 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
       ) {
         mergedT.commentsLoaded = false;
         mergedT.commentIds = Array.isArray(t.commentIds) ? t.commentIds : [];
+      } else if (t.commentsLoaded === false) {
+        mergedT.commentsLoaded = prevT.commentsLoaded === true ? true : false;
       } else if (prevT.commentsLoaded === true || t.commentsLoaded === true) {
         mergedT.commentsLoaded = true;
-      } else if (t.commentsLoaded === false || prevT.commentsLoaded === false) {
-        mergedT.commentsLoaded =
-          Array.isArray(mergedT.commentIds) && mergedT.commentIds.length > 0
-            ? true
-            : false;
+      } else if (prevT.commentsLoaded === false) {
+        mergedT.commentsLoaded = false;
       }
       thById.set(String(t.threadNodeId), mergedT);
     }
@@ -637,14 +643,18 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
     // Single-direction: all page expansions grow the same id set and move
     // the outer cursor. Dual-window oldest seed is no longer used.
     for (const id of pageIds) newestIds.add(id);
-    if (page?.startCursor) newestStartCursor = page.startCursor;
-    if (page?.endCursor && (dir === 'newest' || dir === 'older')) {
-      newestEndCursor = page.endCursor;
-    }
     if (dir === 'newest' || dir === 'older') {
+      if (page?.startCursor) newestStartCursor = page.startCursor;
+      if (page?.endCursor && dir === 'newest') {
+        newestEndCursor = page.endCursor;
+      }
       hasOlder = Boolean(page?.hasPreviousPage);
     } else {
-      // oldest | newer — walking forward from oldest edge still uses hasNext
+      // oldest | newer — walking forward from oldest edge uses endCursor + hasNextPage
+      if (page?.startCursor && !newestStartCursor) {
+        newestStartCursor = page.startCursor;
+      }
+      if (page?.endCursor) newestEndCursor = page.endCursor;
       hasOlder = Boolean(page?.hasNextPage);
     }
   }
@@ -695,7 +705,8 @@ export function mergeReviewThreadsPageIntoDetail(detail: any, page: any, directi
     newestThreadIds: [...newestIds],
     oldestThreadIds: [],
     hasMore: isRest ? restHasMore : hiddenCount > 0,
-    endCursor: newestStartCursor,
+    endCursor:
+      dir === 'oldest' || dir === 'newer' ? newestEndCursor : newestStartCursor,
     // REST multi-page bookkeeping for load-all
     ...(isRest
       ? {

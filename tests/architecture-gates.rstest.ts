@@ -366,8 +366,8 @@ describe('architecture gates', () => {
     const detailUi = read('src/modal/store/detail-ui-store.ts');
     expect(detailUi).toMatch(/useDetailUiStore/);
     // Must be imported by real UI surfaces (not dead file)
-    const header = read('src/modal/views/chrome/Header.tsx');
-    expect(header).toMatch(/useDetailUiStore/);
+    const headerStats = read('src/modal/views/chrome/HeaderStats.tsx');
+    expect(headerStats).toMatch(/useDetailUiStore\(/);
     const appImpl = read('src/modal/app/PrModalShell.tsx');
     expect(appImpl).toMatch(/useDetailUiStore|useModalStore/);
     const conv = read('src/modal/views/conversation/ConversationView.tsx');

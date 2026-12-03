@@ -180,6 +180,15 @@ export function installPrModalMutations(d: Record<string, any>) {
    * Write-through to host with ack. After API success, never roll back local;
    * on failed apply retry once then surface cache write failure.
    */
+  const currentPrKey = (snap: any = d.detailRef?.current || d.detail) => {
+    if (d.prIdentity != null && String(d.prIdentity).trim() !== '') {
+      return String(d.prIdentity);
+    }
+    if (!snap || snap.number == null) return '';
+    return `${String(snap.owner || '').toLowerCase()}/${String(snap.repo || '').toLowerCase()}#${Number(snap.number) || 0}`;
+  };
+  const isSamePr = (identity: string) => !identity || currentPrKey() === identity;
+
   function patchHostDetail(patch: Record<string, unknown>): {
     status: 'applied' | 'stale' | 'failed' | 'skipped';
     error?: string;
@@ -272,6 +281,7 @@ export function installPrModalMutations(d: Record<string, any>) {
   async function applyAddAssignees(logins: any) {
     const base = d.detailRef.current || d.detail;
     if (!base) return;
+    const identity = currentPrKey(base);
     const names = (Array.isArray(logins) ? logins : [logins])
       .map((s) => String(s || '').trim())
       .filter(Boolean);
@@ -289,6 +299,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         base.number,
         names
       );
+      if (!isSamePr(identity)) return;
       const fromApi = mapAssigneesFromApi(result, []);
       const merged = fromApi.length ? fromApi.slice() : prevAssignees.slice();
       for (const name of names) {
@@ -312,7 +323,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         names.length === 1 ? `Assigned ${names[0]}.` : `Assigned ${names.length} people.`
       );
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -413,7 +424,9 @@ export function installPrModalMutations(d: Record<string, any>) {
     void refreshPeopleDirectoryPicker('assignee', '');
   }
   async function onRemoveAssignee(login: any) {
-    if (!d.detail || !login) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || !login) return;
+    const identity = currentPrKey(snap);
     if (
       !confirmGateProceed(
         await d.requestConfirm({
@@ -426,51 +439,52 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.removeAssignees) throw new Error('Remove assignees API unavailable');
-      const result = await api.removeAssignees(d.detail.owner, d.detail.repo, d.detail.number, [
+      const result = await api.removeAssignees(snap.owner, snap.repo, snap.number, [
         login,
       ]);
+      if (!isSamePr(identity)) return;
+      const live = d.detailRef.current || d.detail || snap;
       const assignees = Array.isArray(result?.assignees)
         ? result.assignees
             .map((u: any) => (typeof u === 'string' ? u : u?.login || ''))
             .map((s: string) => String(s).trim())
             .filter(Boolean)
-        : (d.detail.assignees || []).filter(
+        : (live.assignees || []).filter(
             (x: any) => String(x).toLowerCase() !== String(login).toLowerCase()
           );
       commitMetaPatch(
         {
           assignees,
-          avatarUrls: mergeAvatarUrls(d.detail, result, assignees),
+          avatarUrls: mergeAvatarUrls(live, result, assignees),
         },
         {
           localTimelineEvents: assigneeChangeTimelineEvents(
-            d.detail.assignees,
+            live.assignees,
             assignees,
-            timelineActorFromDetail(d.detail)
+            timelineActorFromDetail(live)
           ),
         }
       );
       d.setActionMsg(`Unassigned ${login}.`);
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function applySetLabels(labels: any) {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     // Snapshot pre-write labels from the live ref (not a stale render closure)
     // so clear→set in the same session always produces labeled/unlabeled rows.
-    const prevLabels = Array.isArray(d.detailRef.current?.labels)
-      ? d.detailRef.current.labels
-      : Array.isArray(d.detail.labels)
-        ? d.detail.labels
-        : [];
+    const prevLabels = Array.isArray(snap.labels) ? snap.labels : [];
     const next = (labels || []).map((s: any) => String(s).trim()).filter(Boolean);
     d.setActionBusy(true);
     d.setActionMsg('');
@@ -478,11 +492,12 @@ export function installPrModalMutations(d: Record<string, any>) {
       const api = globalThis.PRTreeFetch;
       if (!api?.setIssueLabels) throw new Error('Set labels API unavailable');
       const result = await api.setIssueLabels(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
+        snap.owner,
+        snap.repo,
+        snap.number,
         next
       );
+      if (!isSamePr(identity)) return;
       let labelsOut;
       if (Array.isArray(result)) {
         // PUT /labels returns Label[] (may be empty — clearing is intentional)
@@ -540,7 +555,7 @@ export function installPrModalMutations(d: Record<string, any>) {
             : `Labels updated (${next.length}).`
       );
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -684,7 +699,9 @@ export function installPrModalMutations(d: Record<string, any>) {
     void applySetLabels(names);
   }
   async function onSaveBody(body: any) {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     const nextBody = body == null ? '' : String(body);
     d.setActionBusy(true, ACTION_BUSY.saveBody);
     d.setActionMsg('');
@@ -692,7 +709,8 @@ export function installPrModalMutations(d: Record<string, any>) {
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.updatePullRequest) throw new Error('Update PR API unavailable');
-      await api.updatePullRequest(d.detail.owner, d.detail.repo, d.detail.number, { body: nextBody });
+      await api.updatePullRequest(snap.owner, snap.repo, snap.number, { body: nextBody });
+      if (!isSamePr(identity)) return;
       d.setEditingBody(false);
       d.setActionMsg('Description updated.');
       // Narrow write-through host/IDB — no full soft-refresh after known body write.
@@ -703,13 +721,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       }
     } catch (err) {
       // Prior settled body preserved (never pre-painted).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onSaveEditComment(kind: any, id: any, body: any) {
-    if (!d.detail || id == null) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || id == null) return;
+    const identity = currentPrKey(snap);
     const nextBody = body == null ? '' : String(body);
     d.setActionBusy(true);
     d.setActionMsg('');
@@ -717,12 +737,12 @@ export function installPrModalMutations(d: Record<string, any>) {
       const api = globalThis.PRTreeFetch;
       if (kind === 'issue') {
         if (!api?.editIssueComment) throw new Error('Edit comment API unavailable');
-        await api.editIssueComment(d.detail.owner, d.detail.repo, id, nextBody);
+        await api.editIssueComment(snap.owner, snap.repo, id, nextBody);
       } else {
         if (!api?.editReviewComment) throw new Error('Edit review comment API unavailable');
         // PENDING review comments 404 on REST PATCH — pass PRRC_ nodeId for GraphQL.
-        const list = Array.isArray(d.detail.reviewComments)
-          ? d.detail.reviewComments
+        const list = Array.isArray(snap.reviewComments)
+          ? snap.reviewComments
           : [];
         const row = list.find(
           (c: any) => c && String(c.id) === String(id)
@@ -732,16 +752,17 @@ export function installPrModalMutations(d: Record<string, any>) {
           row?.node_id ||
           null;
         await api.editReviewComment(
-          d.detail.owner,
-          d.detail.repo,
+          snap.owner,
+          snap.repo,
           id,
           nextBody,
           {
             nodeId: nodeId || undefined,
-            pullNumber: d.detail.number,
+            pullNumber: snap.number,
           }
         );
       }
+      if (!isSamePr(identity)) return;
       d.setEditingComment(null);
       d.setActionMsg('Comment updated.');
       // Narrow post-API body patch on latest detail (no full soft-refresh).
@@ -768,7 +789,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       }
       commitCommentListPatch(next);
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -831,25 +852,29 @@ export function installPrModalMutations(d: Record<string, any>) {
     });
   }
   async function applyAddReviewer(login: any) {
-    if (!d.detail || !login) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || !login) return;
+    const identity = currentPrKey(snap);
     const name = String(login).trim();
     if (!name) return;
-    if (isPullRequestAuthor(name, d.detail)) return;
+    if (isPullRequestAuthor(name, snap)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.requestReviewers) throw new Error('Request reviewers API unavailable');
       const result = await api.requestReviewers(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
+        snap.owner,
+        snap.repo,
+        snap.number,
         [name]
       );
+      if (!isSamePr(identity)) return;
+      const live = d.detailRef.current || d.detail || snap;
       // Prefer API payload when present; otherwise optimistic merge.
       const fromApi = mapRequestedReviewersFromApi(result, []);
-      const existing = Array.isArray(d.detail.requestedReviewers)
-        ? d.detail.requestedReviewers.slice()
+      const existing = Array.isArray(live.requestedReviewers)
+        ? live.requestedReviewers.slice()
         : [];
       const merged = [...existing];
       if (!merged.some((x) => String(x).toLowerCase() === name.toLowerCase())) {
@@ -859,19 +884,19 @@ export function installPrModalMutations(d: Record<string, any>) {
       commitMetaPatch(
         {
           requestedReviewers,
-          avatarUrls: mergeAvatarUrls(d.detail, result, requestedReviewers),
+          avatarUrls: mergeAvatarUrls(live, result, requestedReviewers),
         },
         {
           localTimelineEvents: reviewerChangeTimelineEvents(
-            d.detail.requestedReviewers,
+            live.requestedReviewers,
             requestedReviewers,
-            timelineActorFromDetail(d.detail)
+            timelineActorFromDetail(live)
           ),
         }
       );
       d.setActionMsg(`Requested review from ${name}.`);
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -899,10 +924,12 @@ export function installPrModalMutations(d: Record<string, any>) {
     void refreshPeopleDirectoryPicker('reviewer', '');
   }
   async function onRemoveReviewer(login: any) {
-    if (!d.detail || !login) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || !login) return;
+    const identity = currentPrKey(snap);
     if (
       typeof d.isBotAccount === 'function'
-        ? d.isBotAccount(login, d.detail)
+        ? d.isBotAccount(login, snap)
         : /\[bot\]$/i.test(String(login || ''))
     ) {
       d.setActionMsg(`Cannot remove bot reviewer ${login}.`);
@@ -920,47 +947,52 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.removeReviewers) throw new Error('Remove reviewers API unavailable');
       const result = await api.removeReviewers(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
+        snap.owner,
+        snap.repo,
+        snap.number,
         [login]
       );
+      if (!isSamePr(identity)) return;
+      const live = d.detailRef.current || d.detail || snap;
       const fromApi = mapRequestedReviewersFromApi(result, []);
       const requestedReviewers = fromApi.length
         ? fromApi
-        : (d.detail.requestedReviewers || []).filter(
+        : (live.requestedReviewers || []).filter(
             (x: any) => String(x).toLowerCase() !== String(login).toLowerCase()
           );
       commitMetaPatch(
         { requestedReviewers },
         {
           localTimelineEvents: reviewerChangeTimelineEvents(
-            d.detail.requestedReviewers,
+            live.requestedReviewers,
             requestedReviewers,
-            timelineActorFromDetail(d.detail)
+            timelineActorFromDetail(live)
           ),
         }
       );
       d.setActionMsg(`Removed reviewer ${login}.`);
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onApplySuggestion(payload: any) {
-    if (!d.detail || !payload?.path || payload.endLine == null) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || !payload?.path || payload.endLine == null) return;
+    const identity = currentPrKey(snap);
     if (
       !confirmGateProceed(
         await d.requestConfirm({
           title: 'Apply suggestion?',
-          message: `Apply suggestion to ${payload.path}:${payload.startLine || payload.endLine}–${payload.endLine} on ${d.detail.headRef}?`,
+          message: `Apply suggestion to ${payload.path}:${payload.startLine || payload.endLine}–${payload.endLine} on ${snap.headRef}?`,
           confirmLabel: 'Apply',
           tone: 'warn',
         })
@@ -968,23 +1000,25 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.applyReviewSuggestion) throw new Error('Apply suggestion API unavailable');
-      await api.applyReviewSuggestion(d.detail.owner, d.detail.repo, {
+      await api.applyReviewSuggestion(snap.owner, snap.repo, {
         path: payload.path,
-        headRef: d.detail.headRef,
+        headRef: snap.headRef,
         startLine: payload.startLine || payload.endLine,
         endLine: payload.endLine,
         suggestion: payload.suggestion,
         commitMessage: `Apply suggestion to ${payload.path}`,
       });
+      if (!isSamePr(identity)) return;
       d.setActionMsg(`Suggestion applied to ${payload.path}.`);
       await d.onRefresh?.();
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -994,19 +1028,22 @@ export function installPrModalMutations(d: Record<string, any>) {
     d.setEditingComment({ kind: 'review', id });
   }
   async function onDiscardPendingReview() {
+    const snap = d.detailRef.current || d.detail;
+    const identity = currentPrKey(snap);
     d.setActionBusy(true, ACTION_BUSY.discardPending);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       const reviewId = d.serverPendingReviewId;
-      if (reviewId && api?.deletePendingPullReview && d.detail) {
+      if (reviewId && api?.deletePendingPullReview && snap) {
         await api.deletePendingPullReview(
-          d.detail.owner,
-          d.detail.repo,
-          d.detail.number,
+          snap.owner,
+          snap.repo,
+          snap.number,
           reviewId
         );
       }
+      if (!isSamePr(identity)) return;
       // Clear local draft batch
       d.setPendingReview(
         typeof d.discardPendingReview === 'function'
@@ -1060,6 +1097,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       }
       d.setActionMsg('Pending review discarded.');
       await d.onRefresh?.();
+      if (!isSamePr(identity)) return;
       // Re-strip after refresh so a racey onRefresh/IDB write cannot leave a
       // pre-discard snapshot. Host live PENDING (if delete failed/recreated)
       // wins via settled set-authority on the next core/threads apply.
@@ -1088,7 +1126,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       }
       void postAck;
     } catch (err: any) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -1107,12 +1145,14 @@ export function installPrModalMutations(d: Record<string, any>) {
       (draftKey != null ? drafts[String(Number(draftKey))] : '') ||
       ''
     ).trim();
-    if (!d.detail || draftKey == null || !body) return;
-  
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || draftKey == null || !body) return;
+    const identity = currentPrKey(snap);
+
     // GitHub only accepts replies to **top-level** review comments.
     const rootId =
       typeof resolveRootReviewCommentId === 'function'
-        ? resolveRootReviewCommentId(d.detail.reviewComments || [], draftKey)
+        ? resolveRootReviewCommentId(snap.reviewComments || [], draftKey)
         : Number(draftKey);
     const parentId =
       typeof normalizeReviewCommentId === 'function'
@@ -1122,7 +1162,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('Cannot reply: invalid review comment id.');
       return;
     }
-  
+
     d.setActionBusy(
       true,
       mode === 'pending' ? ACTION_BUSY.threadPending : ACTION_BUSY.threadReply
@@ -1139,9 +1179,9 @@ export function installPrModalMutations(d: Record<string, any>) {
         thread?.nodeId ||
         null;
       const raw = await api.replyToReviewComment(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
+        snap.owner,
+        snap.repo,
+        snap.number,
         parentId,
         body,
         {
@@ -1151,14 +1191,16 @@ export function installPrModalMutations(d: Record<string, any>) {
           path: thread?.root?.path || thread?.path || '',
           line: thread?.root?.line ?? thread?.line ?? null,
           side: thread?.root?.side || thread?.side || 'RIGHT',
-          commitId: d.detail.headSha || null,
+          commitId: snap.headSha || null,
         }
       );
+      if (!isSamePr(identity)) return;
       const isPending = Boolean(raw?.pending || mode === 'pending');
+      const liveBase = d.detailRef.current || d.detail || snap;
       // Pessimistic: server-mapped reply → host write-through (no pre-paint).
       const mapped = mapRestReviewComment(raw, {
         body,
-        author: d.detail.viewerLogin || '',
+        author: liveBase.viewerLogin || '',
         path: thread?.root?.path || thread?.path || '',
         line: thread?.root?.line ?? thread?.line ?? null,
         side: thread?.root?.side || 'RIGHT',
@@ -1168,17 +1210,16 @@ export function installPrModalMutations(d: Record<string, any>) {
         pendingReviewId: raw?.pendingReviewId ?? d.serverPendingReviewId ?? null,
       });
       if (mapped) {
-        const base = d.detail || {};
         const withReply =
           typeof appendOptimisticReviewComment === 'function'
-            ? appendOptimisticReviewComment(base, {
+            ? appendOptimisticReviewComment(liveBase, {
                 ...mapped,
                 pending: isPending,
               })
             : {
-                ...base,
+                ...liveBase,
                 reviewComments: [
-                  ...(base.reviewComments || []),
+                  ...(liveBase.reviewComments || []),
                   { ...mapped, pending: isPending },
                 ],
               };
@@ -1215,12 +1256,14 @@ export function installPrModalMutations(d: Record<string, any>) {
       );
       // Confirmed write already in host cache — avoid soft-refresh race wipe.
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onResolveThread(threadNodeId: any, resolved: any) {
+    const snap = d.detailRef.current || d.detail;
+    const identity = currentPrKey(snap);
     const tid = threadNodeId != null ? String(threadNodeId).trim() : '';
     if (!tid || !/^PRRT_/i.test(tid)) {
       d.setActionMsg(
@@ -1229,7 +1272,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       return;
     }
     // Pending (unsubmitted) review threads cannot be resolved on GitHub
-    const pendingOnThread = (d.detail?.reviewComments || []).some(
+    const pendingOnThread = (snap?.reviewComments || []).some(
       (c: any) =>
         c?.pending && c.threadNodeId && String(c.threadNodeId) === tid
     );
@@ -1244,10 +1287,10 @@ export function installPrModalMutations(d: Record<string, any>) {
     // Pessimistic: stamp local + host only after resolve API succeeds.
     // Sync host patch (not queueMicrotask) so mergeDetailPreserveOptimistic sees
     // the stamped resolved flag before a racey side-fetch re-render.
-    const stamp = (snap: any, nextResolved: boolean) =>
+    const stamp = (s: any, nextResolved: boolean) =>
       typeof stampThreadResolved === 'function'
-        ? stampThreadResolved(snap, tid, nextResolved)
-        : snap;
+        ? stampThreadResolved(s, tid, nextResolved)
+        : s;
     const applyStamp = (nextResolved: boolean) => {
       const base = d.detailRef.current || d.detail;
       const next = stamp(base, nextResolved);
@@ -1258,17 +1301,20 @@ export function installPrModalMutations(d: Record<string, any>) {
       const api = globalThis.PRTreeFetch;
       if (!api?.resolveReviewThread) throw new Error('Resolve API unavailable');
       await api.resolveReviewThread(tid, resolved);
+      if (!isSamePr(identity)) return;
       applyStamp(Boolean(resolved));
       d.setActionMsg(resolved ? 'Thread resolved.' : 'Thread unresolved.');
     } catch (err) {
       // Prior settled resolve state preserved (never pre-stamped).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   function onToggleViewed(path: any) {
     if (!path) return;
+    const snap = d.detailRef.current || d.detail;
+    const identity = currentPrKey(snap);
     const markingViewed = !d.isPathViewed(d.viewedPaths, path);
     d.setViewedPaths((prev: any) =>
       typeof d.applyViewedToggle === 'function'
@@ -1290,17 +1336,19 @@ export function installPrModalMutations(d: Record<string, any>) {
         const api = globalThis.PRTreeFetch;
         let gqlId =
           d.pullRequestGqlIdRef.current ||
-          d.detail?.nodeId ||
-          d.detail?.node_id ||
+          snap?.nodeId ||
+          snap?.node_id ||
           null;
-        if (!gqlId && api?.fetchViewerViewedPaths && d.detail?.owner) {
+        if (!gqlId && api?.fetchViewerViewedPaths && snap?.owner) {
           const res = await api.fetchViewerViewedPaths(
-            d.detail.owner,
-            d.detail.repo,
-            d.detail.number
+            snap.owner,
+            snap.repo,
+            snap.number
           );
           if (res?.pullRequestId) {
-            d.pullRequestGqlIdRef.current = res.pullRequestId;
+            if (isSamePr(identity)) {
+              d.pullRequestGqlIdRef.current = res.pullRequestId;
+            }
             gqlId = res.pullRequestId;
           }
         }
@@ -1312,21 +1360,25 @@ export function installPrModalMutations(d: Record<string, any>) {
         }
       } catch (err) {
         // Keep local toggle; surface soft error
-        d.setActionMsg(
-          err?.message
-            ? `Viewed saved locally (${err.message})`
-            : 'Viewed saved locally (server sync failed)'
-        );
+        if (isSamePr(identity)) {
+          d.setActionMsg(
+            err?.message
+              ? `Viewed saved locally (${err.message})`
+              : 'Viewed saved locally (server sync failed)'
+          );
+        }
       }
     })();
   }
   async function onClosePr() {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     if (
       !confirmGateProceed(
         await d.requestConfirm({
           title: 'Close pull request?',
-          message: `Close pull request #${d.detail.number}?`,
+          message: `Close pull request #${snap.number}?`,
           confirmLabel: 'Close PR',
           tone: 'danger',
         })
@@ -1334,6 +1386,7 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true, ACTION_BUSY.closePr);
     d.setActionMsg('');
     try {
@@ -1342,10 +1395,11 @@ export function installPrModalMutations(d: Record<string, any>) {
         throw new Error('Close PR API unavailable');
       }
       if (api.closePullRequest) {
-        await api.closePullRequest(d.detail.owner, d.detail.repo, d.detail.number);
+        await api.closePullRequest(snap.owner, snap.repo, snap.number);
       } else {
-        await api.updatePullState(d.detail.owner, d.detail.repo, d.detail.number, 'closed');
+        await api.updatePullState(snap.owner, snap.repo, snap.number, 'closed');
       }
+      if (!isSamePr(identity)) return;
       d.setActionMsg('Pull request closed.');
       // Write-through host/d.detail cache BEFORE close so SWR does not resurrect open.
       const closedPatch = {
@@ -1353,7 +1407,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         mergeable: false,
         merged: false,
       };
-      if (applyDomainDetail((d: any) => (d ? { ...d, ...closedPatch } : d)).status === 'skipped') {
+      if (applyDomainDetail((prev: any) => (prev ? { ...prev, ...closedPatch } : prev)).status === 'skipped') {
         void patchHostDetail(closedPatch);
       }
       // Return to the pulls list (centered modal and side sheet).
@@ -1364,13 +1418,15 @@ export function installPrModalMutations(d: Record<string, any>) {
         /* list refresh is best-effort after close */
       }
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onReopenPr() {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     d.setActionBusy(true, ACTION_BUSY.reopenPr);
     d.setActionMsg('');
     try {
@@ -1379,17 +1435,18 @@ export function installPrModalMutations(d: Record<string, any>) {
         throw new Error('Reopen PR API unavailable');
       }
       if (api.reopenPullRequest) {
-        await api.reopenPullRequest(d.detail.owner, d.detail.repo, d.detail.number);
+        await api.reopenPullRequest(snap.owner, snap.repo, snap.number);
       } else {
-        await api.updatePullState(d.detail.owner, d.detail.repo, d.detail.number, 'open');
+        await api.updatePullState(snap.owner, snap.repo, snap.number, 'open');
       }
+      if (!isSamePr(identity)) return;
       d.setActionMsg('Pull request reopened.');
       const openPatch = {
         state: 'open',
         merged: false,
         mergeable: null as boolean | null,
       };
-      if (applyDomainDetail((d: any) => (d ? { ...d, ...openPatch } : d)).status === 'skipped') {
+      if (applyDomainDetail((prev: any) => (prev ? { ...prev, ...openPatch } : prev)).status === 'skipped') {
         void patchHostDetail(openPatch);
       }
       try {
@@ -1397,23 +1454,26 @@ export function installPrModalMutations(d: Record<string, any>) {
       } catch {
         /* best-effort */
       }
+      if (!isSamePr(identity)) return;
       if (
-        applyDomainDetail((d: any) =>
-          d ? { ...d, state: 'open', merged: false } : d
+        applyDomainDetail((prev: any) =>
+          prev ? { ...prev, state: 'open', merged: false } : prev
         ).status === 'skipped'
       ) {
         void patchHostDetail({ state: 'open', merged: false });
       }
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onEditTitle(nextTitle: string) {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     const title = String(nextTitle ?? '').trim();
-    const prevTitle = String(d.detail.title || '');
+    const prevTitle = String(snap.title || '');
     if (!title || title === prevTitle.trim()) return;
     d.setActionBusy(true);
     d.setActionMsg('');
@@ -1421,21 +1481,18 @@ export function installPrModalMutations(d: Record<string, any>) {
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.updatePullRequest) throw new Error('Update PR API unavailable');
-      await api.updatePullRequest(d.detail.owner, d.detail.repo, d.detail.number, { title });
+      await api.updatePullRequest(snap.owner, snap.repo, snap.number, { title });
+      if (!isSamePr(identity)) return;
       d.setActionMsg('Title updated.');
+      const live = d.detailRef.current || d.detail || snap;
       const renameEv = makeLocalTimelineEvent({
         event: 'renamed',
-        actor: timelineActorFromDetail(d.detail).login,
-        avatarUrl: timelineActorFromDetail(d.detail).avatarUrl,
+        actor: timelineActorFromDetail(live).login,
+        avatarUrl: timelineActorFromDetail(live).avatarUrl,
         rename: { from: prevTitle, to: title },
       });
-      const base = d.detailRef.current || d.detail;
       const timelineEvents = mergeTimelineEventsById(
-        Array.isArray(base?.timelineEvents)
-          ? base.timelineEvents
-          : Array.isArray(d.detail.timelineEvents)
-            ? d.detail.timelineEvents
-            : [],
+        Array.isArray(live?.timelineEvents) ? live.timelineEvents : [],
         [renameEv]
       );
       if (
@@ -1458,13 +1515,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       void refreshTimelineEvents();
     } catch (err) {
       // Prior settled title preserved (never pre-painted).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onSetDraftStage(stage: any) {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     const wantReady = stage === 'ready';
     const nextDraft = !wantReady;
     const label = wantReady ? 'Mark ready for review' : 'Convert to draft';
@@ -1472,7 +1531,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       !confirmGateProceed(
         await d.requestConfirm({
           title: `${label}?`,
-          message: `${label} for #${d.detail.number}?`,
+          message: `${label} for #${snap.number}?`,
           confirmLabel: label,
           tone: 'default',
         })
@@ -1480,9 +1539,11 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     // Pessimistic: draft flag + host cache only after API success; re-assert after
     // refresh so SWR/IDB cannot resurrect pre-write draft.
     const applyDraft = (draft: boolean) => {
+      if (!isSamePr(identity)) return;
       if (
         applyDomainDetail((prev: any) =>
           prev ? { ...prev, draft: Boolean(draft) } : prev
@@ -1497,12 +1558,13 @@ export function installPrModalMutations(d: Record<string, any>) {
       const api = globalThis.PRTreeFetch;
       if (!api?.setPullRequestDraftStage) throw new Error('Draft stage API unavailable');
       const result = await api.setPullRequestDraftStage(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
+        snap.owner,
+        snap.repo,
+        snap.number,
         wantReady ? 'ready' : 'draft',
-        d.detail.nodeId
+        snap.nodeId
       );
+      if (!isSamePr(identity)) return;
       const confirmed =
         result && typeof result.draft === 'boolean'
           ? result.draft
@@ -1519,27 +1581,30 @@ export function installPrModalMutations(d: Record<string, any>) {
       } catch {
         /* best-effort — draft already patched */
       }
+      if (!isSamePr(identity)) return;
       // Re-assert after refresh: REST/cache can briefly lag GraphQL.
       applyDraft(confirmed);
     } catch (err) {
       // Prior settled draft preserved (never pre-painted).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onMergePr(method = 'merge') {
-    if (!d.detail) return;
-    if (d.detail.merged) {
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
+    if (snap.merged) {
       d.setActionMsg('Already merged.');
       return;
     }
-    if (d.detail.draft) {
+    if (snap.draft) {
       d.setActionMsg('Cannot merge a draft PR. Mark ready for review first.');
       return;
     }
     // Respect repository Settings → Pull Requests merge methods.
-    const m = coerceMergeMethod(d.detail, method);
+    const m = coerceMergeMethod(snap, method);
     if (!m) {
       d.setActionMsg(
         'No merge methods are enabled for this repository (check Settings → Pull Requests).'
@@ -1548,25 +1613,27 @@ export function installPrModalMutations(d: Record<string, any>) {
     }
     const mergeReq =
       typeof buildMergeConfirmRequest === 'function'
-        ? buildMergeConfirmRequest(m, d.detail.number)
+        ? buildMergeConfirmRequest(m, snap.number)
         : {
             title: 'Merge?',
-            message: `Merge PR #${d.detail.number}?`,
+            message: `Merge PR #${snap.number}?`,
             confirmLabel: 'Merge',
             tone: 'danger' as const,
           };
     if (!confirmGateProceed(await d.requestConfirm(mergeReq))) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.mergePullRequest) throw new Error('Merge API unavailable');
-      await api.mergePullRequest(d.detail.owner, d.detail.repo, d.detail.number, {
+      await api.mergePullRequest(snap.owner, snap.repo, snap.number, {
         mergeMethod: m,
-        commitTitle: d.detail.title,
+        commitTitle: snap.title,
       });
+      if (!isSamePr(identity)) return;
       d.setActionMsg(
         `Merged (${m}). You can delete the head branch below if you no longer need it.`
       );
@@ -1580,8 +1647,9 @@ export function installPrModalMutations(d: Record<string, any>) {
         draft: false,
       };
       const applyMerged = () => {
+        if (!isSamePr(identity)) return;
         if (
-          applyDomainDetail((d: any) => (d ? { ...d, ...mergedPatch } : d))
+          applyDomainDetail((prev: any) => (prev ? { ...prev, ...mergedPatch } : prev))
             .status === 'skipped'
         ) {
           void patchHostDetail(mergedPatch);
@@ -1593,17 +1661,20 @@ export function installPrModalMutations(d: Record<string, any>) {
       } catch {
         /* list refresh is best-effort */
       }
+      if (!isSamePr(identity)) return;
       applyMerged();
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onUpdateBranch() {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     // Same gate as MergeBox CTA / palette — only when head is behind base.
-    if (!canUpdateBranch(d.detail)) {
+    if (!canUpdateBranch(snap)) {
       d.setActionMsg('Branch is already up to date with base.');
       return;
     }
@@ -1611,7 +1682,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       !confirmGateProceed(
         await d.requestConfirm({
           title: 'Update branch?',
-          message: `Update branch ${d.detail.headRef} with latest ${d.detail.baseRef}?`,
+          message: `Update branch ${snap.headRef} with latest ${snap.baseRef}?`,
           confirmLabel: 'Update branch',
           tone: 'warn',
         })
@@ -1619,29 +1690,33 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.updatePullBranch) throw new Error('Update branch API unavailable');
       await api.updatePullBranch(
-        d.detail.owner,
-        d.detail.repo,
-        d.detail.number,
-        d.detail.headSha
+        snap.owner,
+        snap.repo,
+        snap.number,
+        snap.headSha
       );
+      if (!isSamePr(identity)) return;
       d.setActionMsg('Branch updated from base.');
       await d.onRefresh?.();
     } catch (err) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onSubscribe(want: any) {
-    if (!d.detail) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
     const nextSubscribed = Boolean(want);
-    const prevSubscribed = d.detail.subscribed;
+    const prevSubscribed = snap.subscribed;
     // Optimistic UI — swap icon immediately; revert on failure
     applyDomainDetail((prev: any) =>
       prev ? { ...prev, subscribed: nextSubscribed } : prev
@@ -1650,15 +1725,16 @@ export function installPrModalMutations(d: Record<string, any>) {
     d.setActionMsg('');
     try {
       const api = globalThis.PRTreeFetch;
-      const nodeId = d.detail.nodeId || null;
+      const nodeId = snap.nodeId || null;
       if (nextSubscribed) {
         if (!api?.setIssueSubscription) throw new Error('Subscribe API unavailable');
         const result = await api.setIssueSubscription(
-          d.detail.owner,
-          d.detail.repo,
-          d.detail.number,
+          snap.owner,
+          snap.repo,
+          snap.number,
           { subscribed: true, ignored: false, nodeId }
         );
+        if (!isSamePr(identity)) return;
         if (result && typeof result.subscribed === 'boolean') {
           applyDomainDetail((prev: any) =>
             prev ? { ...prev, subscribed: result.subscribed } : prev
@@ -1671,19 +1747,20 @@ export function installPrModalMutations(d: Record<string, any>) {
         let result = null;
         if (api.deleteIssueSubscription) {
           result = await api.deleteIssueSubscription(
-            d.detail.owner,
-            d.detail.repo,
-            d.detail.number,
+            snap.owner,
+            snap.repo,
+            snap.number,
             nodeId
           );
         } else {
           result = await api.setIssueSubscription(
-            d.detail.owner,
-            d.detail.repo,
-            d.detail.number,
+            snap.owner,
+            snap.repo,
+            snap.number,
             { subscribed: false, ignored: false, nodeId }
           );
         }
+        if (!isSamePr(identity)) return;
         if (result && typeof result.subscribed === 'boolean') {
           applyDomainDetail((prev: any) =>
             prev ? { ...prev, subscribed: result.subscribed } : prev
@@ -1694,6 +1771,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('');
       // Keep optimistic value — skip full refresh (stale subscription can clobber UI)
     } catch (err) {
+      if (!isSamePr(identity)) return;
       const revertVal =
         typeof prevSubscribed === 'boolean' ? prevSubscribed : !nextSubscribed;
       if (
@@ -1714,7 +1792,9 @@ export function installPrModalMutations(d: Record<string, any>) {
     applyDomainDetail(next);
   }
   async function onDeleteReviewComment(commentId: any) {
-    if (!d.detail || commentId == null) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || commentId == null) return;
+    const identity = currentPrKey(snap);
     if (
       !confirmGateProceed(
         await d.requestConfirm({
@@ -1727,13 +1807,15 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     // Pessimistic: strip only after delete API succeeds (latest detailRef).
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.deleteReviewComment) throw new Error('Delete review comment API unavailable');
-      await api.deleteReviewComment(d.detail.owner, d.detail.repo, commentId);
+      await api.deleteReviewComment(snap.owner, snap.repo, commentId);
+      if (!isSamePr(identity)) return;
       const base = d.detailRef.current || d.detail;
       const stripped =
         typeof d.removeReviewCommentFromDetail === 'function'
@@ -1749,13 +1831,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       // No full d.onRefresh — soft revalidate was re-fetching deleted PRRT ids and failing.
     } catch (err) {
       // Prior settled comments preserved (never pre-stripped).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
   }
   async function onDeleteIssueComment(commentId: any) {
-    if (!d.detail || commentId == null) return;
+    const snap = d.detailRef.current || d.detail;
+    if (!snap || commentId == null) return;
+    const identity = currentPrKey(snap);
     if (
       !confirmGateProceed(
         await d.requestConfirm({
@@ -1768,13 +1852,15 @@ export function installPrModalMutations(d: Record<string, any>) {
     ) {
       return;
     }
+    if (!isSamePr(identity)) return;
     d.setActionBusy(true);
     d.setActionMsg('');
     // Pessimistic: strip only after delete API succeeds (latest detailRef).
     try {
       const api = globalThis.PRTreeFetch;
       if (!api?.deleteIssueComment) throw new Error('Delete comment API unavailable');
-      await api.deleteIssueComment(d.detail.owner, d.detail.repo, commentId);
+      await api.deleteIssueComment(snap.owner, snap.repo, commentId);
+      if (!isSamePr(identity)) return;
       const base = d.detailRef.current || d.detail;
       const stripped =
         typeof d.removeIssueCommentFromDetail === 'function'
@@ -1789,7 +1875,7 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('Comment deleted.');
     } catch (err) {
       // Prior settled comments preserved (never pre-stripped).
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
     } finally {
       d.setActionBusy(false);
     }
@@ -1804,6 +1890,8 @@ export function installPrModalMutations(d: Record<string, any>) {
     nodeId?: string | null;
     reason?: string | null;
   } = {}) {
+    const snap = d.detailRef.current || d.detail;
+    const identity = currentPrKey(snap);
     const commentId = opts.commentId;
     const nodeId = String(opts.nodeId || '').trim();
     const reason = normalizeHideReason(opts.reason || DEFAULT_HIDE_REASON);
@@ -1826,6 +1914,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         throw new Error('Hide comment API unavailable');
       }
       await api.minimizeComment(nodeId, reason);
+      if (!isSamePr(identity)) return;
       const base = d.detailRef.current || d.detail;
       const next = patchDetailCommentMinimized(base, commentId, {
         isMinimized: true,
@@ -1841,7 +1930,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         action: 'hide',
       });
     } catch (err: any) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
       stampHideCommentResult({
         ok: false,
         commentId,
@@ -1861,6 +1950,8 @@ export function installPrModalMutations(d: Record<string, any>) {
     commentId?: any;
     nodeId?: string | null;
   } = {}) {
+    const snap = d.detailRef.current || d.detail;
+    const identity = currentPrKey(snap);
     const commentId = opts.commentId;
     const nodeId = String(opts.nodeId || '').trim();
     if (!nodeId) {
@@ -1881,6 +1972,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         throw new Error('Unhide comment API unavailable');
       }
       await api.unminimizeComment(nodeId);
+      if (!isSamePr(identity)) return;
       const base = d.detailRef.current || d.detail;
       const next = patchDetailCommentMinimized(base, commentId, {
         isMinimized: false,
@@ -1895,7 +1987,7 @@ export function installPrModalMutations(d: Record<string, any>) {
         action: 'unhide',
       });
     } catch (err: any) {
-      d.setActionMsg(err?.message || String(err));
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
       stampHideCommentResult({
         ok: false,
         commentId,

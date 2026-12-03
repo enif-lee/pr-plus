@@ -148,21 +148,26 @@ export function sortMappedCommentsByDiffOrder(mapped: any, pathOrder: any = null
 }
 
 /**
- * True when a root comment (or any of its replies in `comments`) is pending.
+ * True when a root comment (or any of its replies) is pending.
  * @param {InlineComment} root
- * @param {InlineComment[]} comments
+ * @param {Set<string>} pendingParents from `pendingReplyParentIds`
  */
-function rootIsPending(root: any, comments: any) {
+function rootIsPending(root: any, pendingParents: Set<string>) {
   if (!root) return false;
   if (root.pending) return true;
   const rootId = root.id != null ? String(root.id) : '';
-  if (!rootId) return false;
-  for (const c of Array.isArray(comments) ? comments : []) {
+  return Boolean(rootId) && pendingParents.has(rootId);
+}
+
+/** Ids of roots that have ≥1 pending reply (one O(M) pass per list). */
+function pendingReplyParentIds(comments: any[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of comments) {
     if (!c || !c.pending) continue;
     const parentId = c.inReplyToId ?? c.in_reply_to_id ?? null;
-    if (parentId != null && String(parentId) === rootId) return true;
+    if (parentId != null) out.add(String(parentId));
   }
-  return false;
+  return out;
 }
 
 /**
@@ -188,50 +193,17 @@ export function filterReviewRootsForNav(comments: any, mode: any = null, allowed
         ? new Set(Array.isArray(allowedPaths) ? allowedPaths : [])
         : null;
   const m = mode === 'all' ? null : mode;
+  const pendingParents = m ? pendingReplyParentIds(list) : new Set<string>();
   return roots.filter((c) => {
     if (!c) return false;
     const path = c.path || '';
     if (pathSet && !pathSet.has(path)) return false;
-    const pending = rootIsPending(c, list);
+    if (!m) return true;
+    const pending = rootIsPending(c, pendingParents);
     if (m === 'pending') return pending;
     if (m === 'unresolved') return !c.resolved && !pending;
     if (m === 'resolved') return Boolean(c.resolved);
     return true;
-  });
-}
-
-/**
- * Keep roots that pass nav filters **and** their replies (for InlineThread).
- * @param {InlineComment[]} comments
- * @param {null|'unresolved'|'resolved'|'pending'|'all'} [mode]
- * @param {Set<string>|string[]|null} [allowedPaths]
- */
-export function filterReviewCommentsForNav(comments: any, mode: any = null, allowedPaths: any = null) {
-  const list = Array.isArray(comments) ? comments : [];
-  const allowedRoots = filterReviewRootsForNav(list, mode, allowedPaths);
-  const rootIds = new Set(
-    allowedRoots.map((c) => (c && c.id != null ? String(c.id) : '')).filter(Boolean)
-  );
-  if (!rootIds.size) return [];
-  const byId = new Map();
-  for (const c of list) {
-    if (c && c.id != null) byId.set(String(c.id), c);
-  }
-  return list.filter((c) => {
-    if (!c || c.id == null) return false;
-    if (rootIds.has(String(c.id))) return true;
-    // Walk reply chain to a kept root
-    let parentId = c.inReplyToId ?? c.in_reply_to_id ?? null;
-    const seen = new Set();
-    while (parentId != null && !seen.has(String(parentId))) {
-      const key = String(parentId);
-      if (rootIds.has(key)) return true;
-      seen.add(key);
-      const parent = byId.get(key);
-      if (!parent) break;
-      parentId = parent.inReplyToId ?? parent.in_reply_to_id ?? null;
-    }
-    return false;
   });
 }
 

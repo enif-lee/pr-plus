@@ -10,6 +10,68 @@
  * @param {string} query
  * @returns {string}
  */
+function findQueryOperationCloseBrace(src: string): number {
+  let depth = 0;
+  let inString = false;
+  let inBlockString = false;
+  let inComment = false;
+  let headerStart = 0;
+  let trackingQueryOp = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inComment) {
+      if (ch === '\n' || ch === '\r') inComment = false;
+      continue;
+    }
+    if (inBlockString) {
+      if (ch === '"' && src[i + 1] === '"' && src[i + 2] === '"') {
+        inBlockString = false;
+        i += 2;
+      }
+      continue;
+    }
+    if (inString) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '#') {
+      inComment = true;
+      continue;
+    }
+    if (ch === '"') {
+      if (src[i + 1] === '"' && src[i + 2] === '"') {
+        inBlockString = true;
+        i += 2;
+      } else {
+        inString = true;
+      }
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) {
+        const header = src
+          .slice(headerStart, i)
+          .replace(/#[^\r\n]*/g, '')
+          .trim();
+        // Top-level fragment / subscription / mutation definitions are not query ops
+        trackingQueryOp = !/^(fragment|mutation|subscription)\b/i.test(header);
+      }
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        if (trackingQueryOp) return i;
+        headerStart = i + 1;
+      }
+    }
+  }
+  return src.lastIndexOf('}');
+}
+
 export function injectRateLimitCostField(query: any): string {
   const q = String(query || '');
   if (!q.trim()) return q;
@@ -18,12 +80,12 @@ export function injectRateLimitCostField(query: any): string {
   // (resolveReviewThread / unresolve / addReaction / … fail with field errors).
   if (/\bmutation\b/i.test(q)) return q;
   const trimmed = q.replace(/\s+$/, '');
-  const lastBrace = trimmed.lastIndexOf('}');
-  if (lastBrace < 0) return q;
+  const closeBrace = findQueryOperationCloseBrace(trimmed);
+  if (closeBrace < 0) return q;
   return (
-    trimmed.slice(0, lastBrace) +
+    trimmed.slice(0, closeBrace) +
     '\n  rateLimit { cost remaining used limit resetAt }\n' +
-    trimmed.slice(lastBrace)
+    trimmed.slice(closeBrace)
   );
 }
 

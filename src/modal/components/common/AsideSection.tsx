@@ -1,6 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { IconDisclosure } from './icons';
 import './AsideSection.css';
+
+/**
+ * Open/closed choice per collapsible section title, so it survives remounts
+ * (compact rail ↔ full sidebar, PR switch) for the page session.
+ */
+const sectionOpenMemory = new Map<string, boolean>();
 
 /**
  * Flat GitHub-style sidebar section (title + body, hairline separator).
@@ -31,8 +37,29 @@ export function AsideSection({
   onFirstOpen?: (() => void) | null;
   [key: string]: any;
 }) {
-  const [open, setOpen] = useState(Boolean(defaultOpen));
+  // Title minus a trailing " (N)" count, which changes as data loads.
+  const memoryKey =
+    collapsible && (typeof title === 'string' || typeof title === 'number')
+      ? String(title).replace(/\s*\(\d[\d,]*\)\s*$/, '')
+      : null;
+  const [open, setOpen] = useState(() =>
+    memoryKey != null && sectionOpenMemory.has(memoryKey)
+      ? Boolean(sectionOpenMemory.get(memoryKey))
+      : Boolean(defaultOpen)
+  );
   const firstOpenFired = useRef(Boolean(defaultOpen));
+  // Restored open while defaultOpen=false: run the lazy first-open load.
+  useEffect(() => {
+    if (open && !firstOpenFired.current) {
+      firstOpenFired.current = true;
+      try {
+        onFirstOpen?.();
+      } catch {
+        /* ignore */
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const hasHead = title != null || actions != null;
   const titleIsPlain =
     title == null || typeof title === 'string' || typeof title === 'number';
@@ -41,6 +68,7 @@ export function AsideSection({
 
   function setOpenAndNotify(next: boolean) {
     setOpen(next);
+    if (memoryKey != null) sectionOpenMemory.set(memoryKey, next);
     try {
       onOpenChange?.(next);
     } catch {

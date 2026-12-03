@@ -78,20 +78,6 @@ export function commentBodyForCopy(body: unknown): string {
 }
 
 /**
- * Conversation virtual-list anchor candidates for a comment id (order preferred).
- */
-export function conversationAnchorsForCommentId(id: unknown): string[] {
-  if (!isShareableCommentId(id)) return [];
-  const s = String(id);
-  return [
-    `issue-comment:${s}`,
-    `review-comment:${s}`,
-    `review:${s}`,
-    `review-group:${s}`,
-  ];
-}
-
-/**
  * Prefer an anchor that exists on the PR detail snapshot (issue comments or
  * review thread roots/replies). Falls back to first candidate.
  */

@@ -18,8 +18,6 @@ export const LINEAR_MATCHES = [
   'https://*.linear.app/*',
 ] as const;
 
-export const JIRA_MATCHES = ['https://*.atlassian.net/*'] as const;
-
 export const LOOPBACK_MATCHES = [
   'http://localhost/*',
   'http://127.0.0.1/*',
@@ -28,10 +26,6 @@ export const LOOPBACK_MATCHES = [
 export type ConnectedSitesState = {
   origins: string[];
 };
-
-export function isLinearMatch(pattern: string): boolean {
-  return LINEAR_MATCHES.includes(pattern as (typeof LINEAR_MATCHES)[number]);
-}
 
 /**
  * Parse a user-typed host into chrome match patterns (HTTPS).
@@ -164,13 +158,6 @@ export function partnerHostScriptEntry(origins: string[]) {
     runAt: 'document_idle' as const,
     persistAcrossSessions: true,
   };
-}
-
-/** @deprecated use partnerHostScriptEntry — Linear-only host is no longer used. */
-export function linearHostScriptEntry(origins: string[]) {
-  return partnerHostScriptEntry(
-    normalizeConnectedOrigins(origins).filter(isLinearMatch)
-  );
 }
 
 export function partnerScriptListsExcludeGithubStack(): boolean {

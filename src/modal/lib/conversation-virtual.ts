@@ -99,7 +99,7 @@ export function buildConversationVirtualRows(paged: any, opts: any = {}) {
     rows.push({ type: 'empty', key: 'empty' });
   } else {
     for (const item of top) {
-      const id = item?.id ?? item?.key;
+      const id = item?.key ?? item?.id;
       rows.push({
         type: 'item',
         key: `item:${String(id)}`,
@@ -115,13 +115,15 @@ export function buildConversationVirtualRows(paged: any, opts: any = {}) {
         hiddenCount: hidden,
       });
     }
+    // Same key as the top window: top/bottom are disjoint, and an item moving
+    // across the gap (Load all / coverage floor) must keep its mounted card
+    // and measured height instead of remounting.
     for (const item of bottom) {
-      const id = item?.id ?? item?.key;
+      const id = item?.key ?? item?.id;
       rows.push({
         type: 'item',
-        key: `old:${String(id)}`,
+        key: `item:${String(id)}`,
         item,
-        keyPrefix: 'old-',
       });
     }
   }

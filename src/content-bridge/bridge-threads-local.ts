@@ -83,6 +83,8 @@ export function dropReviewThreadsFromDetailLocal(detail: any, threadNodeIds: any
     (Array.isArray(list) ? list : [])
       .map(String)
       .filter((id) => id && !drop.has(id));
+  // Shrink total by threads actually removed (idempotent on repeat drops)
+  const actuallyRemoved = Math.max(0, prevTh.length - reviewThreads.length);
   const loadedThreadCount = reviewThreads.length;
   const totalCount = Math.max(
     0,
@@ -90,8 +92,8 @@ export function dropReviewThreadsFromDetailLocal(detail: any, threadNodeIds: any
   );
   const nextTotal =
     Number.isFinite(Number(prevMeta.totalCount)) &&
-    Number(prevMeta.totalCount) >= drop.size
-      ? Math.max(loadedThreadCount, Number(prevMeta.totalCount) - drop.size)
+    Number(prevMeta.totalCount) >= actuallyRemoved
+      ? Math.max(loadedThreadCount, Number(prevMeta.totalCount) - actuallyRemoved)
       : totalCount;
   const hiddenCount = Math.max(0, nextTotal - loadedThreadCount);
 
@@ -177,6 +179,8 @@ export function mergeReviewThreadsPageIntoDetailLocal(detail: any, page: any, di
   if (pageThreadIds.size) {
     baseRc = prevRc.filter((c: any) => {
       if (!c) return false;
+      // Preserve viewer's live pending replies when a shell preview arrives
+      if (c.pending) return true;
       const tid = (c as any).threadNodeId != null ? String((c as any).threadNodeId) : '';
       if (tid.startsWith('rest-thread-')) return false;
       if (pageThreadIds.has(tid)) return false;
@@ -269,6 +273,7 @@ export function mergeReviewThreadsPageIntoDetailLocal(detail: any, page: any, di
       } else {
         const kept = prevRc.filter(
           (c: any) =>
+            Boolean(c?.pending) ||
             !(c as any)?.threadNodeId ||
             !refreshed.has(String((c as any).threadNodeId))
         );
@@ -286,6 +291,7 @@ export function mergeReviewThreadsPageIntoDetailLocal(detail: any, page: any, di
     } catch {
       const kept = prevRc.filter(
         (c: any) =>
+          Boolean(c?.pending) ||
           !(c as any)?.threadNodeId ||
           !refreshed.has(String((c as any).threadNodeId))
       );

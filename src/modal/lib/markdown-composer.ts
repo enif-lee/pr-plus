@@ -93,10 +93,6 @@ export function splitMarkdownSegments(source: any) {
   return segments;
 }
 
-export function hasMermaidFence(source: any) {
-  return splitMarkdownSegments(source).some((s) => s.type === 'mermaid');
-}
-
 /**
  * Detect @mention token at cursor.
  * @returns {{ query: string, start: number, end: number }|null}

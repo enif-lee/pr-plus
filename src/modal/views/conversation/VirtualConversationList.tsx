@@ -11,6 +11,7 @@ import {
   calculateVisibleRange,
   scrollTopForIndex,
   scrollTopToMaximizeIndex,
+  adjustScrollTopForOffsetChange,
 } from '@lib/virtual-range';
 import {
   buildConversationVirtualRows,
@@ -102,6 +103,40 @@ function VirtualConversationListImpl(props: any) {
     () => conversationRowOffsets(rows, heightMap, heightOpts),
     [rows, heightMap, heightOpts]
   );
+
+  /**
+   * Scroll anchoring: when rows above the viewport change height (thread
+   * comments load, images/Mermaid settle, rows measured while scrolling up),
+   * keep the content under the viewport top in place. The window is positioned
+   * with translateY, so the browser's own scroll anchoring does not apply.
+   * Only for pure height changes — inserted/removed rows keep the old behavior.
+   */
+  const prevOffsetsRef = useRef<number[] | null>(null);
+  const prevRowsRef = useRef<any[] | null>(null);
+  useLayoutEffect(() => {
+    const prev = prevOffsetsRef.current;
+    const prevRows = prevRowsRef.current;
+    prevOffsetsRef.current = offsets;
+    prevRowsRef.current = rows;
+    const el = scrollerRef.current;
+    if (!el || !prev || prev === offsets || prev.length !== offsets.length) return;
+    const top = el.scrollTop;
+    if (!(top > 0)) return;
+    // Same count but different rows (item moved across the gap, filter swap):
+    // only anchor when the row under the viewport top is still the same row.
+    if (prevRows && prevRows !== rows) {
+      let i = 0;
+      while (i < prev.length - 2 && (prev[i + 1] || 0) <= top) i += 1;
+      if (prevRows[i]?.key !== rows[i]?.key) return;
+    }
+    const adjusted = adjustScrollTopForOffsetChange(top, prev, offsets);
+    const max = Math.max(0, (offsets[offsets.length - 1] || 0) - (el.clientHeight || 0));
+    const next = Math.min(max, Math.max(0, adjusted));
+    if (Math.abs(next - top) > 0.5) {
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  }, [offsets]);
 
   /** Continuous vertical rail for consecutive system-event runs (not per-row stubs). */
   const timelineRails = useMemo(
@@ -578,7 +613,9 @@ function VirtualRowShell({
       clearTimeout(t);
       ro.disconnect();
     };
-  }, [rowKey, onHeight, children]);
+  // No `children` dep: the ResizeObserver already reports content-driven height
+  // changes; re-subscribing per render forced a sync layout on every commit.
+  }, [rowKey, onHeight]);
 
   return (
     <div

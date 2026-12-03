@@ -374,39 +374,6 @@ export function buildConversationTimeline(detail: any, opts: any = {}) {
 }
 
 /**
- * Paginate a newest-first timeline.
- * @param {Array} items
- * @param {{ page?: number, pageSize?: number }} opts
- */
-export function pageTimelineItems(items: any, opts: any = {}) {
-  const list = Array.isArray(items) ? items : [];
-  const pageSize =
-    Number.isFinite(opts.pageSize) && opts.pageSize > 0
-      ? Math.floor(opts.pageSize)
-      : 20;
-  const page =
-    Number.isFinite(opts.page) && opts.page > 0 ? Math.floor(opts.page) : 1;
-  const total = list.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize) || 1);
-  const safePage = Math.min(page, totalPages);
-  const start = (safePage - 1) * pageSize;
-  const slice = list.slice(start, start + pageSize);
-  const hasNewer = safePage > 1;
-  const hasOlder = safePage < totalPages;
-  return {
-    items: slice,
-    page: safePage,
-    pageSize,
-    total,
-    totalPages,
-    hasMore: hasOlder,
-    hasPrev: hasNewer,
-    hasNewer,
-    hasOlder,
-  };
-}
-
-/**
  * Conversation Load more fold (threads + timelineItems).
  * Placement: end while threads incomplete; middle at timeline coverage floor
  * when threads are complete but timelineItems still has older pages (e.g. after

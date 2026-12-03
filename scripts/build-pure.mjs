@@ -15,7 +15,6 @@ const pureDir = path.join(root, 'src/modal/pure');
 
 /** pure basename → { libFile, globalName } */
 const MAP = {
-  'aside-lists': { lib: 'aside-lists.ts', global: 'PRModalAsideLists' },
   'auto-refresh': { lib: 'auto-refresh.ts', global: 'PRModalAutoRefresh' },
   'rate-limit': { lib: 'rate-limit.ts', global: 'PRModalRateLimit' },
   'graphql-cost-log': {
@@ -27,62 +26,34 @@ const MAP = {
     global: 'PRModalOpenPullsLifecycle',
   },
   collapse: { lib: 'collapse.ts', global: 'PRModalCollapse' },
-  'command-palette': { lib: 'command-palette.ts', global: 'PRModalCommandPalette' },
-  'comment-nav': { lib: 'comment-nav.ts', global: 'PRModalCommentNav' },
   'comments-page': { lib: 'comments-page.ts', global: 'PRModalCommentsPage' },
-  'confirm-gate': { lib: 'confirm-gate.ts', global: 'PRModalConfirmGate' },
   'conversation-timeline': {
     lib: 'conversation-timeline.ts',
     global: 'PRModalConversationTimeline',
   },
-  'conversation-virtual': {
-    lib: 'conversation-virtual.ts',
-    global: 'PRModalConversationVirtual',
-  },
   'detail-cache': { lib: 'detail-cache.ts', global: 'PRModalDetailCache' },
   'detail-idb-cache': { lib: 'detail-idb.ts', global: 'PRModalDetailIdb' },
   'detail-store': { lib: 'detail-store.ts', global: 'PRModalDetailStore' },
-  'diff-commit-filter': {
-    lib: 'diff-commit-filter.ts',
-    global: 'PRModalDiffCommitFilter',
-  },
-  'diff-rows': { lib: 'diff-rows.ts', global: 'PRModalDiffRows' },
-  'diff-snippet': { lib: 'diff-snippet.ts', global: 'PRModalDiffSnippet' },
-  'file-tree': { lib: 'file-tree.ts', global: 'PRModalFileTree' },
   'floating-scrollbar': {
     lib: 'floating-scrollbar.ts',
     global: 'PRModalFloatingScrollbar',
   },
-  'layout-mode': { lib: 'layout-mode.ts', global: 'PRModalLayoutMode' },
-  'line-selection': { lib: 'line-selection.ts', global: 'PRModalLineSelection' },
   'load-progress': { lib: 'load-progress.ts', global: 'PRModalLoadProgress' },
   'markdown-composer': {
     lib: 'markdown-composer.ts',
     global: 'PRModalMarkdownComposer',
   },
-  'modal-state': { lib: 'modal-state.ts', global: 'PRModalModalState' },
   'page-embed': { lib: 'page-embed.ts', global: 'PRModalPageEmbed' },
   'pending-review': { lib: 'pending-review.ts', global: 'PRModalPendingReview' },
   'pr-edit-api': { lib: 'pr-edit-api.ts', global: 'PRModalPrEditApi' },
   'review-threads': { lib: 'review-threads.ts', global: 'PRModalReviewThreads' },
-  'search-index': { lib: 'search-index.ts', global: 'PRModalSearchIndex' },
-  'searchable-select': {
-    lib: 'searchable-select.ts',
-    global: 'PRModalSearchableSelect',
-  },
   'session-view': { lib: 'session-view.ts', global: 'PRModalSessionView' },
-  'shortcut-policy': {
-    lib: 'shortcut-policy.ts',
-    global: 'PRModalShortcutPolicy',
-  },
   theme: { lib: 'theme.ts', global: 'PRModalTheme' },
   'locale-resolve': {
     lib: 'locale-resolve.ts',
     global: 'PRModalLocaleResolve',
   },
   i18n: { lib: 'i18n.ts', global: 'PRModalI18n' },
-  'ui-polish': { lib: 'ui-polish.ts', global: 'PRModalUiPolish' },
-  'virtual-range': { lib: 'virtual-range.ts', global: 'PRModalVirtualRange' },
   checks: { lib: 'checks.ts', global: 'PRModalChecks' },
 };
 

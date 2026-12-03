@@ -31,13 +31,6 @@ export const SHORTCUT_MONITOR_DISMISS_MS = 1800;
  */
 export type ShortcutMonitorSize = 'none' | 'small' | 'medium' | 'large';
 
-export const SHORTCUT_MONITOR_SIZE_OPTIONS: readonly ShortcutMonitorSize[] = [
-  'none',
-  'small',
-  'medium',
-  'large',
-] as const;
-
 /** Default when unset / unknown. */
 export const DEFAULT_SHORTCUT_MONITOR_SIZE: ShortcutMonitorSize = 'small';
 
@@ -617,62 +610,4 @@ export function isOptAloneHeld(mods: {
   if (mods.shift) return false;
   if (mods.mod || mods.meta || mods.ctrl) return false;
   return true;
-}
-
-/**
- * Single floating HUD content (never stacked lines).
- * Priority: active fire text > Opt-alone held label > hidden.
- */
-export function resolveShortcutMonitorView(
-  fire: ShortcutMonitorFire | null | undefined,
-  optAloneHeld: boolean,
-  opts: { isMac?: boolean; now?: number; dismissMs?: number } = {}
-): {
-  visible: boolean;
-  mode: 'fire' | 'held' | 'hidden';
-  text: string;
-  /** @deprecated use mode/text — kept for older call sites */
-  showFire: boolean;
-  showHeld: boolean;
-  fireText: string;
-  heldText: string;
-} {
-  const isMac = opts.isMac !== false;
-  const now = opts.now != null ? Number(opts.now) : Date.now();
-  const dismissMs =
-    opts.dismissMs != null ? Number(opts.dismissMs) : SHORTCUT_MONITOR_DISMISS_MS;
-  const fireActive = isShortcutMonitorFireActive(fire, now, dismissMs);
-  const heldLabel = formatOptHeldLabel(isMac);
-
-  if (fireActive && fire?.text) {
-    return {
-      visible: true,
-      mode: 'fire',
-      text: fire.text,
-      showFire: true,
-      showHeld: false,
-      fireText: fire.text,
-      heldText: '',
-    };
-  }
-  if (optAloneHeld) {
-    return {
-      visible: true,
-      mode: 'held',
-      text: heldLabel,
-      showFire: false,
-      showHeld: true,
-      fireText: '',
-      heldText: heldLabel,
-    };
-  }
-  return {
-    visible: false,
-    mode: 'hidden',
-    text: '',
-    showFire: false,
-    showHeld: false,
-    fireText: '',
-    heldText: '',
-  };
 }

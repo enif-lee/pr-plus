@@ -19,12 +19,22 @@ import { leaveReviewBusyKey } from '../lib/action-busy';
  * LAYOUT_DIFF, optimisticConversationAnchorForKind
  */
 export function installReviewActions(d: Record<string, any>) {
+  const currentPrKey = (snap: any = d.detailRef?.current || d.detail) => {
+    if (d.prIdentity != null && String(d.prIdentity).trim() !== '') {
+      return String(d.prIdentity);
+    }
+    if (!snap || snap.number == null) return '';
+    return `${String(snap.owner || '').toLowerCase()}/${String(snap.repo || '').toLowerCase()}#${Number(snap.number) || 0}`;
+  };
+  const isSamePr = (identity: string) => !identity || currentPrKey() === identity;
+
   async function onLeaveReviewAction(
     kind: any,
     opts?: { body?: string } | null
   ): Promise<boolean> {
-    const detail = d.detail;
+    const detail = d.detailRef?.current || d.detail;
     if (!detail) return false;
+    const identity = currentPrKey(detail);
     const fetchApi = globalThis.PRTreeFetch;
     if (!fetchApi) {
       d.setActionMsg?.(
@@ -73,17 +83,19 @@ export function installReviewActions(d: Record<string, any>) {
           detail.number,
           body
         );
+        if (!isSamePr(identity)) return false;
+        const liveDetail = d.detailRef?.current || d.detail || detail;
         const ic = mapRestIssueComment(raw, {
           body,
-          author: detail.viewerLogin || '',
+          author: liveDetail.viewerLogin || '',
         });
         if (ic) {
           const next =
             typeof appendIssueCommentToDetail === 'function'
-              ? appendIssueCommentToDetail(detail, ic)
+              ? appendIssueCommentToDetail(liveDetail, ic)
               : {
-                  ...detail,
-                  comments: [...(detail.comments || []), ic],
+                  ...liveDetail,
+                  comments: [...(liveDetail.comments || []), ic],
                 };
           d.commitCommentListPatch?.(next);
           const newId = ic.id;
@@ -128,7 +140,7 @@ export function installReviewActions(d: Record<string, any>) {
         d.setActionMsg?.('Comment posted.');
         return true;
       } catch (err: any) {
-        d.setActionMsg?.(err?.message || String(err));
+        if (isSamePr(identity)) d.setActionMsg?.(err?.message || String(err));
         return false;
       } finally {
         d.setActionBusy?.(false);
@@ -191,6 +203,7 @@ export function installReviewActions(d: Record<string, any>) {
       } else {
         throw new Error('Review API unavailable');
       }
+      if (!isSamePr(identity)) return false;
       if (!(opts && opts.body != null)) {
         d.setCommentText?.('');
       }
@@ -251,7 +264,8 @@ export function installReviewActions(d: Record<string, any>) {
     payload: any,
     { asPending = false } = {}
   ) {
-    const detail = d.detail;
+    const detail = d.detailRef?.current || d.detail;
+    const identity = currentPrKey(detail);
     const api = globalThis.PRTreeFetch;
     if (!api?.postReviewComment) throw new Error('Line comment API unavailable');
     const isFile = payload.subject_type === 'file' || payload.subjectType === 'file';
@@ -292,6 +306,10 @@ export function installReviewActions(d: Record<string, any>) {
       pendingReviewNodeId: knownPendingNode,
       pendingReviewId: knownPendingId,
     });
+    if (!isSamePr(identity)) {
+      return { raw, isPending: Boolean(raw?.pending || asPending) };
+    }
+    const liveDetail = d.detailRef?.current || d.detail || detail;
     const isPending = Boolean(raw?.pending || asPending || d.serverPendingReviewId);
     const rawNode = String(
       raw?.pendingReviewNodeId || raw?.pending_review_node_id || ''
@@ -328,7 +346,7 @@ export function installReviewActions(d: Record<string, any>) {
       subjectType: isFile ? 'file' : 'line',
     });
     if (mapped) {
-      const base = detail || {};
+      const base = liveDetail || {};
       const withComment =
         typeof appendOptimisticReviewComment === 'function'
           ? appendOptimisticReviewComment(base, {

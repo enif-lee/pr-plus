@@ -27,12 +27,36 @@ export type SplitIntraLineRow = {
   rightCode?: string | null;
 };
 
-/** Same word-level del/eq/ins ops the split/unified code-line HTML path uses. */
+const WORD_DIFF_CACHE_MAX = 512;
+const WORD_DIFF_CACHE_MAX_CHARS = 4000;
+const wordDiffCache = new Map<string, IntraLineOp[]>();
+
+/**
+ * Same word-level del/eq/ins ops the split/unified code-line HTML path uses.
+ * LRU-cached: each paired row is rendered for both sides and on every re-render.
+ * Returned ops are shared — callers must not mutate them.
+ */
 export function intraLineWordDiff(
   oldLine: unknown,
   newLine: unknown
 ): IntraLineOp[] {
-  return wordDiff(oldLine, newLine);
+  const a = String(oldLine ?? '');
+  const b = String(newLine ?? '');
+  // Huge (minified) lines: don't pin them in the cache.
+  if (a.length + b.length > WORD_DIFF_CACHE_MAX_CHARS) return wordDiff(a, b);
+  const key = `${a.length}:${a}\0${b}`;
+  const hit = wordDiffCache.get(key);
+  if (hit) {
+    wordDiffCache.delete(key);
+    wordDiffCache.set(key, hit);
+    return hit;
+  }
+  const ops = wordDiff(a, b);
+  wordDiffCache.set(key, ops);
+  if (wordDiffCache.size > WORD_DIFF_CACHE_MAX) {
+    wordDiffCache.delete(wordDiffCache.keys().next().value as string);
+  }
+  return ops;
 }
 
 /**

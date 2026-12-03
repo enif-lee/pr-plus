@@ -17,8 +17,6 @@ export const SHEET_DEFAULT_WIDTH = 900;
  * Used for blue dimmer while dragging and for fullscreen on handle release.
  */
 export const SHELL_FULLSCREEN_EDGE_PX = 50;
-/** @deprecated use SHELL_FULLSCREEN_EDGE_PX */
-export const SHEET_FULLSCREEN_EDGE_PX = SHELL_FULLSCREEN_EDGE_PX;
 
 /** Centered modal size bounds (px). Max is viewport only when viewport is known. */
 export const MODAL_MIN_WIDTH = 640;
@@ -260,18 +258,6 @@ export function shellFullscreenClassName(fullscreen: unknown): string {
   return Boolean(fullscreen) ? 'prp-shell--fullscreen' : '';
 }
 
-export function defaultShellSizePref(
-  opts: { viewportWidth?: number; viewportHeight?: number } = {}
-): ShellSizePref {
-  return {
-    sheetWidth: clampSheetWidth(SHEET_DEFAULT_WIDTH, { viewportWidth: opts.viewportWidth }),
-    modal: clampModalSize(
-      { width: MODAL_DEFAULT_WIDTH, height: MODAL_DEFAULT_HEIGHT },
-      opts
-    ),
-  };
-}
-
 export function serializeSheetWidth(width: unknown): string {
   return String(clampSheetWidth(width));
 }
@@ -400,31 +386,6 @@ export function saveShellFullscreen(
   } catch {
     return false;
   }
-}
-
-export function loadShellSizePref(
-  storage: { getItem?: (k: string) => string | null } | null | undefined,
-  opts: { viewportWidth?: number; viewportHeight?: number } = {}
-): ShellSizePref {
-  return {
-    sheetWidth: loadSheetWidth(storage, { viewportWidth: opts.viewportWidth }),
-    modal: loadModalSize(storage, opts),
-  };
-}
-
-export function saveShellSizePref(
-  storage: { setItem?: (k: string, v: string) => void } | null | undefined,
-  pref: Partial<ShellSizePref> | null | undefined
-): boolean {
-  if (!storage || typeof storage.setItem !== 'function') return false;
-  let ok = true;
-  if (pref && 'sheetWidth' in pref) {
-    ok = saveSheetWidth(storage, pref.sheetWidth) && ok;
-  }
-  if (pref && pref.modal) {
-    ok = saveModalSize(storage, pref.modal) && ok;
-  }
-  return ok;
 }
 
 /** Prefer localStorage; fall back to sessionStorage (same pattern as shell pref). */

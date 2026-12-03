@@ -367,7 +367,7 @@ src/
   styles.css                                    # list overlay styles
   modal/
     main.tsx                                    # entry; imports styles/entry.css
-    app/ PrModalApp.impl.tsx                    # composition root
+    app/ PrModalShell.tsx                       # composition root
     views/  conversation | diff | chrome | pr-modal
     components/common/                          # Button, Markdown, TipPopover, …
     lib/ + pure/                                # helpers (rstest pure paths)

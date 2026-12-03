@@ -1,11 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@common/Button';
 import { Badge } from '@common/Badge';
 import { TipPopover } from '@common/TipPopover';
 import { ShortcutHint } from '@common/ShortcutHint';
 import { UserLink } from '@common/UserLink';
 import { RefLink } from '@common/RefLink';
-import { Avatar } from '@common/Avatar';
 import {
   IconArrowLeft,
   IconCheck,
@@ -31,21 +30,13 @@ import { headerReviewCompact } from '@lib/header-layout';
 import { useT } from '@lib/locale-context';
 import { branchRefCopyText, copyTextToClipboard } from '@lib/copy-to-clipboard';
 import { buildGithubPrPageUrl } from '@lib/ui-polish';
-import { buildUnifiedReviewerRows } from '@lib/searchable-select';
 import {
   detectEmojiTrigger,
   filterEmojis,
   applyEmojiInsertion,
   emojiMenuLabel,
 } from '@lib/markdown-composer';
-import { reviewStatusTone } from '@common/utils';
-import { hasChecksData } from '../conversation/ChecksPanel';
-import {
-  buildCheckStackGroups,
-  CheckOutcomeIcon,
-} from '../conversation/ChecksSummary';
 import { useModalStore } from '../../store/modal-store';
-import { useDetailUiStore } from '../../store/detail-ui-store';
 import './Header.css';
 import '../../components/common/MarkdownComposer.css';
 
@@ -57,6 +48,9 @@ import {
   HeaderCompactMetaStack,
   HeaderStatsBadge,
 } from './HeaderStats';
+
+/** Shared canvas for measuring title input text. */
+let titleMeasureCanvas: HTMLCanvasElement | null = null;
 
 export function Header(props: any) {
   const t = useT();
@@ -113,6 +107,10 @@ export function Header(props: any) {
   const [titleDraft, setTitleDraft] = useState('');
   /** Input width matched to the rendered h2 title (px) when edit starts. */
   const [titleInputWidthPx, setTitleInputWidthPx] = useState<number | null>(null);
+  /** Title shown while the (pessimistic) save is in flight; null = detail.title. */
+  const [pendingTitle, setPendingTitle] = useState<string | null>(null);
+  /** Width the input opened with; typing grows from here (CSS max-width caps). */
+  const titleBaseWidthRef = useRef<number | null>(null);
   /** `:` emoji typeahead while editing title */
   const [titleEmojiMenu, setTitleEmojiMenu] = useState<{
     items: any[];
@@ -258,8 +256,11 @@ export function Header(props: any) {
       );
       // input: padding 10+10 + border 1+1 (box-sizing: border-box)
       const chrome = 22;
-      setTitleInputWidthPx(Math.max(48 + chrome, textW + chrome));
+      const w = Math.max(48 + chrome, textW + chrome);
+      titleBaseWidthRef.current = w;
+      setTitleInputWidthPx(w);
     } else {
+      titleBaseWidthRef.current = null;
       setTitleInputWidthPx(null);
     }
     setTitleDraft(String(detail.title || ''));
@@ -328,8 +329,42 @@ export function Header(props: any) {
     skipBlurSaveRef.current = true;
     setEditingTitle(false);
     setTitleInputWidthPx(null);
-    await onEditTitle(next);
+    // Show the new title during the round trip instead of flashing the old one;
+    // on failure detail.title is unchanged and the old title comes back.
+    setPendingTitle(next);
+    try {
+      await onEditTitle(next);
+    } finally {
+      // The host write-through may land a moment after the mutation resolves;
+      // the effect below drops the pending title once detail matches. This
+      // timer is the fallback (failed save → old title back).
+      window.setTimeout(() => setPendingTitle(null), 1500);
+    }
   };
+
+  useEffect(() => {
+    if (pendingTitle != null && String(detail?.title || '').trim() === pendingTitle) {
+      setPendingTitle(null);
+    }
+  }, [detail?.title, pendingTitle]);
+
+  /** Grow the title input with its text (same font as the input). */
+  function fitTitleInput(el: HTMLInputElement, text: string) {
+    const base = titleBaseWidthRef.current;
+    if (base == null) return;
+    try {
+      const cs = getComputedStyle(el);
+      titleMeasureCanvas ||= document.createElement('canvas');
+      const ctx = titleMeasureCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const textW = Math.ceil(ctx.measureText(text || '').width);
+      const next = Math.max(base, textW + 22 + 8);
+      setTitleInputWidthPx((prev) => (prev === next ? prev : next));
+    } catch {
+      /* keep current width */
+    }
+  }
 
   useEffect(() => {
     if (!titleEditSignal) return;
@@ -445,6 +480,7 @@ export function Header(props: any) {
                   }
                   onChange={(e) => {
                     setTitleDraft(e.target.value);
+                    fitTitleInput(e.target, e.target.value);
                     syncTitleEmojiMenu(
                       e.target.value,
                       e.target.selectionStart ?? e.target.value.length
@@ -604,7 +640,7 @@ export function Header(props: any) {
             ) : (
               <>
                 <h2 ref={titleHeadingRef} className="prp-header__title">
-                  {detail.title}
+                  {pendingTitle ?? detail.title}
                 </h2>
                 {typeof onEditTitle === 'function' ? (
                   <button

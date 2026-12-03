@@ -51,19 +51,19 @@ function buildPrTree(prs: any) {
     }
   }
 
-  const childrenByParentHead = new Map();
+  const childrenByParent = new Map<any, any[]>();
   for (const pr of prs) {
     const parent = parentOf.get(pr);
     if (!parent) continue;
     if (resolveRoot(pr) !== resolveRoot(parent)) continue;
-    if (!childrenByParentHead.has(parent.headRef)) {
-      childrenByParentHead.set(parent.headRef, []);
+    if (!childrenByParent.has(parent)) {
+      childrenByParent.set(parent, []);
     }
-    childrenByParentHead.get(parent.headRef).push(pr);
+    childrenByParent.get(parent)!.push(pr);
   }
 
-  function buildNode(pr: any) {
-    const childPrs = childrenByParentHead.get(pr.headRef) || [];
+  function buildNode(pr: any): { pr: any; children: any[] } {
+    const childPrs = (childrenByParent.get(pr) || []).slice();
     childPrs.sort((a: any, b: any) => b.number - a.number);
     return {
       pr,

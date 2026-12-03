@@ -356,18 +356,6 @@ export function serverEventCoversLocal(
   return ts >= tl - skewMs && ts <= tl + maxFutureMs;
 }
 
-/** @deprecated use serverEventCoversLocal — kept for callers/tests */
-export function timelineEventsCloseInTime(
-  a: any,
-  b: any,
-  windowMs = 120_000
-): boolean {
-  const ta = Date.parse(String(a?.at || a?.createdAt || ''));
-  const tb = Date.parse(String(b?.at || b?.createdAt || ''));
-  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
-  return Math.abs(ta - tb) <= windowMs;
-}
-
 /**
  * Union timeline events by id. Server (non-local) rows replace matching local
  * optimistics only when narrative matches **and** the server event is at least

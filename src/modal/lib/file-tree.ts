@@ -6,11 +6,13 @@
 /**
  * Natural name order: digits compare as numbers (V2 before V10, file2 before file10).
  */
+const fileTreeNameCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
 export function compareFileTreeNames(a: unknown, b: unknown): number {
-  return String(a || '').localeCompare(String(b || ''), undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
+  return fileTreeNameCollator.compare(String(a || ''), String(b || ''));
 }
 
 /**
@@ -24,6 +26,8 @@ export function compareFileTreeNames(a: unknown, b: unknown): number {
 export function buildNestedFileTree(files: any) {
   const root = { type: 'dir', name: '', path: '', children: [] as any[] };
   if (!Array.isArray(files)) return [];
+  /** dir node → child dirs by name (replaces linear `children.find`). */
+  const dirsByName = new Map<any, Map<string, any>>();
 
   for (const file of files) {
     const full = file.filename || file.path || '';
@@ -45,10 +49,16 @@ export function buildNestedFileTree(files: any) {
         });
       } else {
         if (!node.children) node.children = [];
-        let next = node.children.find((c) => c.type === 'dir' && c.name === part);
+        let dirs = dirsByName.get(node);
+        if (!dirs) {
+          dirs = new Map();
+          dirsByName.set(node, dirs);
+        }
+        let next = dirs.get(part);
         if (!next) {
           next = { type: 'dir', name: part, path: acc, children: [] };
           node.children.push(next);
+          dirs.set(part, next);
         }
         node = next;
       }
@@ -283,28 +293,8 @@ export function hasAnyReviewThreads(threadCounts: any) {
   return false;
 }
 
-/**
- * Sum all path counts in a Map / record.
- * @param {Map<string, number>|Record<string, number>|null|undefined} threadCounts
- * @returns {number}
- */
-export function sumThreadCounts(threadCounts: any) {
-  if (!threadCounts) return 0;
-  let n = 0;
-  if (threadCounts instanceof Map) {
-    for (const v of threadCounts.values()) n += Number(v) || 0;
-    return n;
-  }
-  if (typeof threadCounts === 'object') {
-    for (const k of Object.keys(threadCounts)) {
-      n += Number((threadCounts as any)[k]) || 0;
-    }
-  }
-  return n;
-}
-
 function countOnPath(
-  threadCounts: Map<string, number> | Record<string, number> | null | undefined,
+  threadCounts: ReadonlyMap<string, number> | Record<string, number> | null | undefined,
   path: string
 ) {
   if (!path || !threadCounts) return 0;
@@ -354,23 +344,21 @@ export function filterFilesByReviewMode(
     const pending = countOnPath(pendingCounts, path);
     if (m === 'pending') return pending > 0;
     if (m === 'unresolved') {
-      // Submitted open threads only when pendingCounts is known
-      if (pendingCounts != null) return Math.max(0, unresolved - pending) > 0;
+      // Submitted open threads only when pendingCounts is known and does not exceed resolved overlap.
+      if (pendingCounts != null) {
+        const resolved = Math.max(0, total - unresolved);
+        const maxPendingInUnresolved = Math.max(0, pending - resolved);
+        const minSubmittedUnresolved = unresolved - Math.min(unresolved, pending);
+        if (minSubmittedUnresolved > 0) return true;
+        // When resolved threads exist alongside pending counts, a pending reply on a resolved
+        // thread must not hide a file that also has a submitted unresolved thread.
+        return unresolved > maxPendingInUnresolved;
+      }
       return unresolved > 0;
     }
     if (m === 'resolved') return total > unresolved; // at least one resolved
     return total > 0; // 'all'
   });
-}
-
-/** @deprecated use filterFilesByReviewMode */
-export function filterFilesWithReviewThreads(files: any, threadCounts: any, reviewOnly: any) {
-  return filterFilesByReviewMode(
-    files,
-    threadCounts,
-    threadCounts,
-    reviewOnly ? 'all' : null
-  );
 }
 
 /**
@@ -417,6 +405,7 @@ export function filterFilesCommentedOnly(files: any, threadCounts: any, commente
  */
 export function isPureRenameFile(file: any): boolean {
   if (!file || typeof file !== 'object') return false;
+  if (file.binary === true) return false;
   const status = String(file.status || file.changeType || '').toLowerCase();
   if (status !== 'renamed' && status !== 'moved') return false;
   return Number(file.additions || 0) === 0 && Number(file.deletions || 0) === 0;
@@ -427,14 +416,23 @@ export function isPureRenameFile(file: any): boolean {
  * with content changes, binaries and images (+0 −0 but not a rename) are kept.
  *
  * @param {Array<object>} files
- * @param {ReadonlyMap<string, number>} [threadCounts]
+ * @param {ReadonlyMap<string, number>|Record<string, number>} [threadCounts]
  * @returns {Array<object>}
  */
-export function filterFilesExcludePureRenames(files: any, threadCounts?: ReadonlyMap<string, number>): any[] {
+export function filterFilesExcludePureRenames(
+  files: any,
+  threadCounts?: ReadonlyMap<string, number> | Record<string, number> | null
+): any[] {
   const list = Array.isArray(files) ? files : [];
-  return list.filter((f) =>
-    !isPureRenameFile(f) || (threadCounts?.get(f.filename || f.path) ?? 0) > 0
-  );
+  return list.filter((f) => {
+    if (!isPureRenameFile(f)) return true;
+    const curPath = f.filename || f.path || '';
+    const prevPath = f.previous_filename || f.previousFilename || '';
+    return (
+      countOnPath(threadCounts, curPath) > 0 ||
+      (Boolean(prevPath) && countOnPath(threadCounts, prevPath) > 0)
+    );
+  });
 }
 
 /**

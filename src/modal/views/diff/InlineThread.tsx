@@ -773,6 +773,7 @@ function InlineThreadImpl(props: any) {
           placeholder={t('cta_edit_comment')}
           onSave={(body: string) => onSaveEdit?.(id, body)}
           onCancel={onCancelEdit}
+          draftKey={`review:${id}`}
           onRegisterSave={onRegisterEditorSave}
           onUploadFile={onUploadFile}
           linkCtx={linkCtx}

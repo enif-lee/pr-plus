@@ -627,6 +627,11 @@
       deletions: src?.deletions ?? null,
       changedFiles: src?.changedFiles ?? null,
       subscribed: null as any,
+      // Signed-in page viewer, so the sidebar's add/edit controls render on the
+      // first (sketch) paint instead of popping in when the core detail lands.
+      viewerLogin:
+        (typeof getViewerLoginForPalette === 'function' && getViewerLoginForPalette()) ||
+        null,
       _sketch: true,
       _source: 'list',
     };

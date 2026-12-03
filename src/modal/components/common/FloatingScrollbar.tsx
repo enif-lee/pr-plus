@@ -65,19 +65,20 @@ export function FloatingScrollbar({
 
   const recompute = useCallback(() => {
     const el = scrollerRef.current;
-    if (!el) {
-      setMetrics(floatingScrollbarMetrics(0, 0, 0));
-      return;
-    }
-    if (horizontal) {
-      setMetrics(
-        floatingScrollbarMetrics(el.scrollLeft, el.clientWidth, el.scrollWidth)
-      );
-    } else {
-      setMetrics(
-        floatingScrollbarMetrics(el.scrollTop, el.clientHeight, el.scrollHeight)
-      );
-    }
+    const next = !el
+      ? floatingScrollbarMetrics(0, 0, 0)
+      : horizontal
+        ? floatingScrollbarMetrics(el.scrollLeft, el.clientWidth, el.scrollWidth)
+        : floatingScrollbarMetrics(el.scrollTop, el.clientHeight, el.scrollHeight);
+    // Same geometry → keep state identity (no re-render).
+    setMetrics((prev) =>
+      prev.needed === next.needed &&
+      prev.thumbSize === next.thumbSize &&
+      prev.thumbOffset === next.thumbOffset &&
+      prev.trackSize === next.trackSize
+        ? prev
+        : next
+    );
   }, [scrollerRef, horizontal]);
 
   useLayoutEffect(() => {
@@ -94,29 +95,40 @@ export function FloatingScrollbar({
     };
     el.addEventListener('scroll', onScroll, { passive: true });
 
+    // Subtree mutations fire on every React commit / virtual-row mount. Reading
+    // scroll geometry synchronously there forced an extra full layout per
+    // commit; coalesce to one read per frame instead.
+    let raf = 0;
+    const scheduleRecompute = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        recompute();
+      });
+    };
+
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(() => recompute());
+      ro = new ResizeObserver(scheduleRecompute);
       ro.observe(el);
     }
 
     const mo =
       typeof MutationObserver === 'function'
-        ? new MutationObserver(() => recompute())
+        ? new MutationObserver(scheduleRecompute)
         : null;
     mo?.observe(el, { childList: true, subtree: true, characterData: true });
 
-    const raf = requestAnimationFrame(() => recompute());
-
-    recompute();
+    scheduleRecompute();
     return () => {
       el.removeEventListener('scroll', onScroll);
       ro?.disconnect();
       mo?.disconnect();
-      cancelAnimationFrame(raf);
+      if (raf) cancelAnimationFrame(raf);
       clearHideTimer();
     };
-  }, [scrollerRef, recompute, markMoving, clearHideTimer, contentKey, horizontal]);
+    // contentKey changes are handled by the layout effect above.
+  }, [scrollerRef, recompute, markMoving, clearHideTimer, horizontal]);
 
   const onThumbPointerDown = (e: React.PointerEvent) => {
     const el = scrollerRef.current;

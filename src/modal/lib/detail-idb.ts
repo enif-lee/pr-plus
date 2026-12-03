@@ -491,29 +491,6 @@ export function chooseOpenFirstPaintDetail(opts: {
   return { detail: null, source: 'empty', keepCache: false };
 }
 
-/** Ensure host/App never receive corrupt shapes from IDB. */
-export function normalizeDetailSnapshot(detail: any) {
-  if (!detail || typeof detail !== 'object') return null;
-  const n = Number(detail.number);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  if (!detail.owner || !detail.repo) return null;
-  return {
-    ...detail,
-    number: n,
-    owner: String(detail.owner),
-    repo: String(detail.repo),
-    title: detail.title == null ? '' : String(detail.title),
-    files: Array.isArray(detail.files) ? detail.files : [],
-    comments: Array.isArray(detail.comments) ? detail.comments : [],
-    reviews: Array.isArray(detail.reviews) ? detail.reviews : [],
-    reviewComments: Array.isArray(detail.reviewComments)
-      ? detail.reviewComments
-      : [],
-    reviewThreads: Array.isArray(detail.reviewThreads) ? detail.reviewThreads : [],
-    commits: Array.isArray(detail.commits) ? detail.commits : [],
-  };
-}
-
 /**
  * Create an IndexedDB-backed key/value store for PR detail JSON.
  */
@@ -628,9 +605,16 @@ export function createDetailIdb(options: DetailIdbOptions = {}) {
     opts?: { preSanitized?: boolean }
   ): Promise<void> {
     if (!key) return;
-    bumpKeyEpoch(key);
+    const expectedClearEpoch = clearEpoch;
+    const expectedKeyEpoch = bumpKeyEpoch(key);
     const db = await getDb();
     if (!db) return;
+    if (
+      expectedClearEpoch !== clearEpoch ||
+      (keyEpochs.get(key) || 0) !== expectedKeyEpoch
+    ) {
+      return;
+    }
     const t = now();
     const row: DetailIdbRow = {
       key,

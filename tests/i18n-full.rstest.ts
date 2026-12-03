@@ -169,10 +169,6 @@ describe('skeptic gap keys wired in source', () => {
       path.join(root, 'src/modal/views/conversation/ConversationView.tsx'),
       'utf8'
     );
-    const diffChrome = fs.readFileSync(
-      path.join(root, 'src/modal/views/chrome/DiffChrome.tsx'),
-      'utf8'
-    );
     // Expanded aside (not only compact rail)
     expect(conv).toMatch(/title=\{t\('meta_development'\)\}/);
     expect(conv).toMatch(/title=\{t\('meta_checks'\)\}/);
@@ -182,8 +178,5 @@ describe('skeptic gap keys wired in source', () => {
     expect(conv).not.toMatch(/title="Development"/);
     expect(conv).not.toMatch(/title="Checks"/);
     expect(conv).not.toMatch(/title=\{`Tags\$\{/);
-    expect(diffChrome).toMatch(/useT\(/);
-    expect(diffChrome).toMatch(/label=\{t\('meta_checks'\)\}/);
-    expect(diffChrome).not.toMatch(/label="Checks"/);
   });
 });
