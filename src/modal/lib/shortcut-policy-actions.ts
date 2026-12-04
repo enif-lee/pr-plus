@@ -667,6 +667,11 @@ export type ConversationFocusOrderOpts = {
    * Matches `buildConversationVirtualRows` panel placement.
    */
   reverseComments?: boolean;
+  /**
+   * Pending review threads are stops only while the composer shows them
+   * (Review tab). Default true.
+   */
+  pendingThreads?: boolean;
 };
 
 /**
@@ -824,7 +829,10 @@ export function listConversationCommentFocusTargets(
   const composer = { id: 'composer', kind: 'composer', anchor: 'composer' };
   const merge = { id: 'merge', kind: 'merge', anchor: 'merge' };
   const timeline = listConversationTimelineFocusTargets(items);
-  const pendingThreads = listPendingReviewThreadFocusTargets(items);
+  const pendingThreads =
+    opts?.pendingThreads === false
+      ? []
+      : listPendingReviewThreadFocusTargets(items);
 
   if (reverse) {
     return [description, ...pendingThreads, composer, merge, ...timeline];

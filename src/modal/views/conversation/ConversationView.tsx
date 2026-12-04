@@ -3,7 +3,7 @@
  * Complete TypeScript module (no mid-IIFE parts assembly).
  * Domain tsc typechecks this file. Size exception: undivided React root.
  */
-import React, { useEffect, useImperativeHandle, useMemo, useRef, useState, memo, useCallback } from 'react';
+import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, memo, useCallback } from 'react';
 import { Badge } from '@common/Badge';
 import { Card } from '@common/Card';
 import { AsideSection } from '@common/AsideSection';
@@ -92,7 +92,10 @@ import {
   isContextThreadReplyFocused,
   queryContextThreadHost,
 } from '@lib/context-thread-dom';
-import { CONTEXT_COMMENT_ACTION_SHORTCUT } from '@lib/shortcut-policy';
+import {
+  CONTEXT_COMMENT_ACTION_SHORTCUT,
+  listPendingReviewThreadFocusTargets,
+} from '@lib/shortcut-policy';
 import './ConversationShell.css';
 import './ConversationThread.css';
 import './AsideRail.css';
@@ -252,6 +255,15 @@ function ConversationViewImpl(props: any) {
   }, [detail?.reviewComments]);
   const resolvedPendingCount =
     pendingCount != null ? pendingCount : domainPendingCount;
+  /**
+   * Sidebar lists remount per PR: their search text, "show all" and lazy
+   * first-open load (commits / files / tags) belong to one PR.
+   */
+  const asidePrKey = `${detail?.owner || ''}/${detail?.repo || ''}#${detail?.number || ''}`;
+  /** Same deps as the shell's commit/file load latch reset (useEnsureDiffLoads). */
+  const asideLoadKey = `${asidePrKey}:${detail?.headSha || ''}:${detail?.baseSha || ''}:${
+    detail?.baseRef || ''
+  }:${detail?.headRef || ''}`;
   const resolvedHasViewerPending =
     hasViewerPendingReview ||
     Boolean(detail?.viewerPendingReview?.id) ||
@@ -315,10 +327,12 @@ function ConversationViewImpl(props: any) {
       main.removeEventListener('wheel', onWheel, true);
     };
   }, [embedScrollChain, detail?.number]);
-  /** Conversation footer: Comment (issue) vs Review (pending + review events). */
-  const [composerMode, setComposerMode] = useState<'comment' | 'review'>(() =>
-    Number(resolvedPendingCount) > 0 ? 'review' : 'comment'
-  );
+  /**
+   * Conversation footer: Comment (issue) vs Review (pending + review events).
+   * In the store so ⌥J/K and ↑/↓ skip pending threads the Comment tab hides.
+   */
+  const composerMode = useModalStore((s) => s.composerMode);
+  const setComposerMode = useModalStore((s) => s.setComposerMode);
   /**
    * Collapse overrides for review threads (id → collapsed).
    * Default: resolved threads start collapsed; open threads start expanded.
@@ -382,10 +396,14 @@ function ConversationViewImpl(props: any) {
     if (Number(resolvedPendingCount) > 0) setComposerMode('review');
   }, [resolvedPendingCount]);
 
-  // Fresh PR → reset collapse overrides (resolved again start collapsed)
-  useEffect(() => {
+  // Fresh PR (and mount) → reset collapse overrides (resolved again start
+  // collapsed) and the Comment/Review choice (a pending review on the last PR
+  // is not this one's). Before paint so the first frame shows the right tab.
+  useLayoutEffect(() => {
     setThreadCollapseOverrides(new Map());
     setGroupThreadOpenOverrides(new Map());
+    setComposerMode(Number(resolvedPendingCount) > 0 ? 'review' : 'comment');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.owner, detail?.repo, detail?.number]);
 
   // Fingerprint timelineEvents so optimistic labeled/milestoned rows after a
@@ -424,6 +442,22 @@ function ConversationViewImpl(props: any) {
       ) || null
     );
   }, [allItems]);
+
+  // Comment tab hides the pending threads: keyboard focus on one of them moves
+  // to the composer instead of vanishing (and ⌥J restarting from the top).
+  useEffect(() => {
+    if (composerMode !== 'comment' || !pendingReviewGroup) return;
+    const st = useModalStore.getState();
+    const cur = st.focusedConversationAnchor || st.pendingConversationNavAnchor;
+    if (!cur) return;
+    const hidden = listPendingReviewThreadFocusTargets([pendingReviewGroup]).some(
+      (t) => t.anchor === cur
+    );
+    if (!hidden) return;
+    st.setFocusedThreadUnitId(null);
+    st.requestConversationNav('composer', true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [composerMode]);
 
   // Local optimistic visibility so tip chips flip immediately; host prefs
   // remain source of truth. While a tip click is pending, lagging storage
@@ -1319,6 +1353,49 @@ function ConversationViewImpl(props: any) {
     );
     requestThreadCommentsOnExpand(thread);
   }
+
+  /**
+   * The active find result must be on screen: open what hides it — a hidden
+   * (minimized) comment, a collapsed resolved thread or group path row, or a
+   * pending thread the Comment tab does not render.
+   */
+  useEffect(() => {
+    const m = activeAnchor?.match(/^(issue|review)-comment:(.+)$/);
+    if (!m) return;
+    const id = m[2];
+    if (m[1] === 'issue') {
+      const item = timelineItems.find((i: any) => String(i?.id) === id);
+      if (item && isCommentMinimized(item) && !expandedMinimized[id]) {
+        setExpandedMinimized((prev) => ({ ...prev, [id]: true }));
+      }
+      return;
+    }
+    let found = findTimelineThreadById(id);
+    if (!found) {
+      // A reply: reveal its thread.
+      const scan = [...timelineItems, ...(pendingReviewGroup ? [pendingReviewGroup] : [])];
+      for (const item of scan) {
+        const threads = item?.kind === 'review-group' ? item.threads || [] : [item];
+        const hit = threads.find((t: any) =>
+          (t?.replies || []).some((r: any) => String(r?.id) === id)
+        );
+        if (hit) {
+          found = { thread: hit, reviewGroupId: item?.kind === 'review-group' ? item.id : null };
+          break;
+        }
+      }
+    }
+    if (!found?.thread) return;
+    if (found.thread.pending && composerMode !== 'review') setComposerMode('review');
+    // Directed setters write the shared collapse map too, so a row the user
+    // closed earlier opens (expandFocusedThread only writes the group map).
+    if (found.reviewGroupId != null) {
+      setGroupThreadOpen(found.reviewGroupId, found.thread, true);
+    } else {
+      setThreadCollapsed(found.thread, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAnchor]);
 
   /**
    * Leaf-only side effects for keyboard focus (store subscribe).
@@ -2270,7 +2347,7 @@ function ConversationViewImpl(props: any) {
             className={`${className}${focused ? ' prp-composer-focus-host--focused' : ''}`.trim()}
             data-search-anchor="composer"
             data-prp-pending-review-box={
-              pendingReviewGroup ? '1' : undefined
+              pendingReviewGroup && composerMode === 'review' ? '1' : undefined
             }
             tabIndex={focused ? -1 : undefined}
           >
@@ -2762,6 +2839,7 @@ function ConversationViewImpl(props: any) {
           </AsideSection>
         ) : null}
         <AsideSection
+          key={`tags:${asidePrKey}`}
           data-prp-aside-section="tags"
           title={`${t('meta_tags')}${
             Array.isArray(prTags) && prTags.length ? ` (${prTags.length})` : ''
@@ -2771,7 +2849,9 @@ function ConversationViewImpl(props: any) {
           loading={
             Boolean(prTagsLoading) && !(Array.isArray(prTags) && prTags.length)
           }
-          onFirstOpen={() => {
+          needsLoad={prTags == null}
+          loadKey={asidePrKey}
+          onLoad={() => {
             if (typeof onEnsurePrTags === 'function') void onEnsurePrTags();
           }}
         >
@@ -2784,6 +2864,7 @@ function ConversationViewImpl(props: any) {
           />
         </AsideSection>
         <AsideSection
+          key={`commits:${asidePrKey}`}
           data-prp-aside-section="commits"
           title={`Commits${
             detail.commitsCount != null
@@ -2798,7 +2879,9 @@ function ConversationViewImpl(props: any) {
             (pendingCommits || commitsLoading) &&
             !(Array.isArray(detail.commits) && detail.commits.length)
           }
-          onFirstOpen={() => {
+          needsLoad={mayHaveMoreCommits(detail)}
+          loadKey={asideLoadKey}
+          onLoad={() => {
             if (typeof onEnsureAllCommits === 'function') {
               void onEnsureAllCommits();
             }
@@ -2814,6 +2897,7 @@ function ConversationViewImpl(props: any) {
           />
         </AsideSection>
         <AsideSection
+          key={`files:${asidePrKey}`}
           data-prp-aside-section="files"
           title={`Files${
             detail.changedFiles != null
@@ -2828,7 +2912,9 @@ function ConversationViewImpl(props: any) {
             (pendingFiles || filesLoading) &&
             !(Array.isArray(detail.files) && detail.files.length)
           }
-          onFirstOpen={() => {
+          needsLoad={mayHaveMoreFiles(detail)}
+          loadKey={asideLoadKey}
+          onLoad={() => {
             if (typeof onEnsureAllFiles === 'function') {
               void onEnsureAllFiles();
             }

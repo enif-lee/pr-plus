@@ -157,6 +157,8 @@ function startDomHintWatch(): () => void {
   } catch {
     /* ignore */
   }
+  // No window (DOM-less renderers in unit tests): nothing to poll.
+  if (typeof window === 'undefined') return () => mo?.disconnect();
   const iv = window.setInterval(syncDomHintState, 80);
   return () => {
     mo?.disconnect();

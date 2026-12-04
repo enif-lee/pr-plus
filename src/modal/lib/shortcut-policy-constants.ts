@@ -430,6 +430,14 @@ export const COMPOSER_CONTEXT_SHORTCUT = {
     labelMac: '⌥T',
     labelWin: 'Alt+T',
   },
+  /** Write ↔ Preview (GitHub's comment-box chord); handled by the composer itself. */
+  togglePreview: {
+    key: 'p',
+    code: 'KeyP',
+    chord: 'mod+shift+p',
+    labelMac: '⌘⇧P',
+    labelWin: 'Ctrl+Shift+P',
+  },
   /**
    * Start review / Add comment (pending attach) — selection bar + thread reply.
    * Omitted on conversation footer (no start-review control).

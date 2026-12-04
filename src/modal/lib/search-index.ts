@@ -666,6 +666,9 @@ export function markSearchInHtml(html: any, query: any, opts: any = {}) {
     occ += 1;
     from = at + Math.max(1, qLen);
   }
+  // Caller-provided counter: matches in this html (a match split across
+  // inline tags is still one).
+  if (opts.stats && typeof opts.stats === 'object') opts.stats.count = ranges.length;
   if (!ranges.length) return src;
 
   // 3) Rebuild HTML: copy tags verbatim; wrap matching text runs

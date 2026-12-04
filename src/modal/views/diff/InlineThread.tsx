@@ -180,6 +180,15 @@ function InlineThreadImpl(props: any) {
     }
     return null;
   }
+  /** The active find result is this comment: show it even while minimized. */
+  function isSearchCurrentComment(commentId: any) {
+    return Boolean(
+      activeSearchHit &&
+        commentId != null &&
+        (String(activeSearchHit.anchorId || '') === `review-comment:${commentId}` ||
+          Number(activeSearchHit.commentId) === Number(commentId))
+    );
+  }
   function commentCurrentStart(commentId: any) {
     if (
       activeSearchHit &&
@@ -981,7 +990,8 @@ function InlineThreadImpl(props: any) {
                 {(() => {
                   const rootIdKey = String(row?.commentId || thread?.id || '');
                   const rootMin = isCommentMinimized(rootMinimizeMeta);
-                  const rootShown = Boolean(expandedMinimized[rootIdKey]);
+                  const rootShown =
+                    Boolean(expandedMinimized[rootIdKey]) || isSearchCurrentComment(rootIdKey);
                   const rootUnitActive =
                     contextActive &&
                     (!focusedThreadUnitId ||
@@ -1083,7 +1093,8 @@ function InlineThreadImpl(props: any) {
                     viewerCanMinimize: r.viewerCanMinimize ?? null,
                   };
                   const replyMin = isCommentMinimized(replyMeta);
-                  const replyShown = Boolean(expandedMinimized[String(r.id)]);
+                  const replyShown =
+                    Boolean(expandedMinimized[String(r.id)]) || isSearchCurrentComment(r.id);
                   const replyUnitActive =
                     contextActive &&
                     focusedThreadUnitId != null &&
@@ -1176,7 +1187,8 @@ function InlineThreadImpl(props: any) {
                 })}
               </ul>
             ) : isCommentMinimized(rootMinimizeMeta) &&
-              !expandedMinimized[String(row?.commentId || thread?.id)] ? (
+              !expandedMinimized[String(row?.commentId || thread?.id)] &&
+              !isSearchCurrentComment(row?.commentId || thread?.id) ? (
               <div className="prp-inline-thread__single prp-inline-thread__single--minimized">
                 {renderMinimizedBanner(
                   row?.commentId || thread?.id,

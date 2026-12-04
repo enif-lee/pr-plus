@@ -624,3 +624,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Preview takes focus for ⌘⇧P / type-to-write; the composer frame already marks it. */
+.prp-mdc__preview:focus {
+  outline: none;
+}

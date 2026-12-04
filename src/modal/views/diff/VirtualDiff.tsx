@@ -150,6 +150,8 @@ function VirtualDiffImpl(props: any) {
     /** Pointer over selection / dock → reveal action group (no Opt). */
     onSelectionHoverReveal = null,
     onToggleCollapse,
+    /** PR identity: expanded long lines and measured heights belong to one PR. */
+    prKey = '',
     /** Expand omitted context between hunks (controls sit on @@ rows) */
     onExpandGap = null,
     expandBusyKey = null,
@@ -312,6 +314,15 @@ function VirtualDiffImpl(props: any) {
   const [measuredHeights, setMeasuredHeights] = useState(
     () => new Map<string, number>()
   );
+  // Keys are path/row based, so a stacked PR touching the same file would
+  // inherit them. Reset while rendering so the first frame of the new PR
+  // never lays out with the old heights.
+  const [heightsPrKey, setHeightsPrKey] = useState(prKey);
+  if (heightsPrKey !== prKey) {
+    setHeightsPrKey(prKey);
+    setExpandedLineKeys(new Set());
+    setMeasuredHeights(new Map());
+  }
 
   const heightOpts = useMemo(() => {
     const base: any =

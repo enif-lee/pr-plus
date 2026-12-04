@@ -504,7 +504,7 @@ export function PrModalApp({
     if (leaveCheckRef.current) return false;
     leaveCheckRef.current = true;
     try {
-      return confirmGateProceed(
+      const ok = confirmGateProceed(
         await requestConfirm({
           title: formatMessage('leave_unsaved_title', appLocale),
           message: formatMessage('leave_unsaved_message', appLocale),
@@ -513,6 +513,9 @@ export function PrModalApp({
           tone: 'warn',
         })
       );
+      // Discarded: drafts live in the store, which outlives this PR.
+      if (ok) useModalStore.getState().discardUnsavedInput();
+      return ok;
     } finally {
       leaveCheckRef.current = false;
     }
@@ -2851,6 +2854,32 @@ export function PrModalApp({
   }, [openPulls, detail, stackPathSelections]);
   const stackItems = stackPath.items;
 
+  /**
+   * Sidebar collapsed: the meta picker's "add" button is not rendered, so a
+   * shortcut / palette open sits beside the matching rail section (or the rail
+   * top) instead of the middle of the modal. (Meta pickers do not open in
+   * Diff — isSideActionAllowedOnLayout — the Diff check is only a guard.)
+   */
+  function resolvePickerRailAnchor(): Element | null {
+    if (typeof document === 'undefined') return null;
+    if (useModalStore.getState().layoutMode === LAYOUT_DIFF) return null;
+    const rail = document.querySelector('.prp-conversation__aside--collapsed');
+    if (!rail) return null;
+    const type = String(useModalStore.getState().picker?.type || '');
+    const group =
+      type === 'reviewer'
+        ? 'reviewers'
+        : type === 'assignee'
+          ? 'assignees'
+          : type === 'label'
+            ? 'labels'
+            : type === 'milestone'
+              ? 'milestone'
+              : '';
+    if (!group) return null;
+    return rail.querySelector(`[data-prp-rail-group="${group}"]`) || rail;
+  }
+
   const openStackOrListPr = useCallback(
     (n: number) => {
       const num = Number(n);
@@ -4807,6 +4836,7 @@ export function PrModalApp({
           confirmLabel={picker?.confirmLabel || 'Apply'}
           anchorRef={pickerAnchorRef}
           anchorKey={picker?.type || null}
+          fallbackAnchor={resolvePickerRailAnchor}
           placement="bottom"
           placeholder={
             picker?.placeholder ||

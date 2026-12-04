@@ -80,6 +80,10 @@ import {
   collectThreadReplyComments,
 } from '../lib/thread-reply-nav';
 import { buildConversationTimeline, partitionTimelineWithThreadGap } from '../lib/conversation-timeline';
+import {
+  filterTimelineItemsByVisibility,
+  normalizeTimelineVisibility,
+} from '../lib/conversation-timeline-filter';
 import { useModalStore } from '../store/modal-store';
 import '../views/chrome/ShellLayout.css';
 import '../views/chrome/LoadingSkeleton.css';
@@ -157,6 +161,8 @@ export function useDiffConversationNav(b: any) {
   const prIdentity = b.prIdentity;
   const readActiveFilePath = b.readActiveFilePath;
   const reverseComments = b.reverseComments;
+  /** Conversation tips (comments / review threads / events): hidden rows are no stops or find hits. */
+  const timelineVisibility = b.timelineVisibility;
   const reviewFilterEvalOpts = b.reviewFilterEvalOpts;
   const reviewFilteredFiles = b.reviewFilteredFiles;
   const searchHitIndex = b.searchHitIndex;
@@ -324,14 +330,50 @@ export function useDiffConversationNav(b: any) {
   const searchMode =
     layoutMode === LAYOUT_DIFF ? 'diff' : 'conversation';
 
+  /** Anchors of timeline rows (and their threads / replies) a tip hides. */
+  const hiddenConversationAnchors = useMemo(() => {
+    const out = new Set<string>();
+    if (typeof buildConversationTimeline !== 'function' || !detail) return out;
+    // Every tip on (the default): nothing hidden — skip the timeline build.
+    if (Object.values(normalizeTimelineVisibility(timelineVisibility)).every((v) => v !== false)) {
+      return out;
+    }
+    const all = (buildConversationTimeline(detail) || []).filter(
+      (i: any) => !(i && i.kind === 'review-group' && i.pending)
+    );
+    const shown = new Set(filterTimelineItemsByVisibility(all, timelineVisibility));
+    if (shown.size === all.length) return out;
+    const addThread = (t: any) => {
+      if (t?.id != null) out.add(`review-comment:${t.id}`);
+      for (const r of t?.replies || []) {
+        if (r?.id != null) out.add(`review-comment:${r.id}`);
+      }
+    };
+    for (const item of all) {
+      if (!item || shown.has(item)) continue;
+      if (item.id != null) {
+        out.add(`issue-comment:${item.id}`);
+        out.add(`review:${item.id}`);
+        out.add(`review-group:${item.id}`);
+      }
+      if (item.kind === 'review-group') (item.threads || []).forEach(addThread);
+      else if (item.kind === 'review-thread' || item.kind === 'review-comment') addThread(item);
+    }
+    return out;
+  }, [detail, timelineVisibility]);
+
   // Build index only while find is open — not on every keystroke.
   const searchDocs = useMemo(() => {
     if (!searchOpen) return [];
     if (typeof buildSearchIndex === 'function') {
-      return buildSearchIndex(detail, virtualRows, { mode: searchMode });
+      const docs = buildSearchIndex(detail, virtualRows, { mode: searchMode });
+      if (searchMode !== 'conversation' || !hiddenConversationAnchors.size) return docs;
+      return (docs || []).filter(
+        (d: any) => !(d?.anchorId && hiddenConversationAnchors.has(String(d.anchorId)))
+      );
     }
     return Array.isArray(virtualRows) ? virtualRows : [];
-  }, [detail, virtualRows, searchOpen, searchMode]);
+  }, [detail, virtualRows, searchOpen, searchMode, hiddenConversationAnchors]);
 
   const searchGenRef = useRef(0);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -428,8 +470,10 @@ export function useDiffConversationNav(b: any) {
         }
         const apply = () => {
           try {
+            // The visible panel only: the inert keep-alive Diff carries the
+            // same anchors on its inline threads.
             const el = document.querySelector(
-              `[data-search-anchor="${CSS.escape(String(hit.anchorId))}"]`
+              `.prp-body-panel--active [data-search-anchor="${CSS.escape(String(hit.anchorId))}"]`
             ) as HTMLElement | null;
             if (!el) return;
             el.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -2360,10 +2404,13 @@ export function useDiffConversationNav(b: any) {
         page = [...(gap.top || []), ...gap.bottom];
       }
     }
+    // Tips the user switched off: those rows are not rendered (ConversationView).
+    page = filterTimelineItemsByVisibility(page, timelineVisibility);
     // Pending review-group threads live in the Review composer; keep them on
     // the focus list so ↑/↓ / ⌥J/K can walk the submit box.
     return pendingGroups.length ? [...page, ...pendingGroups] : page;
-  }, [detail]);
+  }, [detail, timelineVisibility]);
+
 
   /**
    * ⌥J / ⌥K on Conversation: step next/prev in visual UI order (wraps).
@@ -2372,8 +2419,11 @@ export function useDiffConversationNav(b: any) {
    */
   function applyConversationCommentNav(delta: number) {
     const ordered = conversationCommentPageItems;
-    const focusOpts = { reverseComments };
     const st = useModalStore.getState();
+    const focusOpts = {
+      reverseComments,
+      pendingThreads: st.composerMode === 'review',
+    };
     // Prefer live store ring/pending. A leftover ref after virtual unmount or
     // incomplete clear would make ⌥J step mid-list instead of re-seeding
     // description (e2e P1.2b: first stop must be description).
@@ -2452,6 +2502,8 @@ export function useDiffConversationNav(b: any) {
   function applyPendingReviewBoxNav(delta: number) {
     const ordered = conversationCommentPageItems;
     const st = useModalStore.getState();
+    // Comment tab: the pending threads are not rendered — no box to walk.
+    if (st.composerMode !== 'review') return;
     const cur =
       st.focusedConversationAnchor ||
       st.pendingConversationNavAnchor ||
@@ -2467,6 +2519,9 @@ export function useDiffConversationNav(b: any) {
   }
 
   function navPendingReviewBox(delta: number) {
+    // Comment tab: the pending threads are not rendered — nothing to walk,
+    // so do not leave Diff either.
+    if (useModalStore.getState().composerMode !== 'review') return;
     if (layoutMode === LAYOUT_DIFF) collapseDiff();
     applyPendingReviewBoxNav(delta);
   }

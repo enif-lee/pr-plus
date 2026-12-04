@@ -267,6 +267,9 @@ function MarkdownViewImpl({
   ]);
 
   const q = String(searchQuery || '').trim();
+  // The active occurrence index counts across the whole body; each html
+  // segment is marked on its own, so shift it by the matches marked before.
+  let occBefore = 0;
 
   return (
     <div
@@ -275,6 +278,14 @@ function MarkdownViewImpl({
       onDoubleClick={openImageFromEvent}
     >
       {segments.map((seg, i) => {
+        if (q && (seg.type === 'mermaid' || seg.type === 'suggestion')) {
+          // Unmarked here, but the find index counts its source matches.
+          const lower = String(seg.content || '').toLowerCase();
+          const ql = q.toLowerCase();
+          for (let at = lower.indexOf(ql); at >= 0; at = lower.indexOf(ql, at + ql.length)) {
+            occBefore += 1;
+          }
+        }
         if (seg.type === 'mermaid') {
           return <MermaidBlock key={`m-${i}`} code={seg.content} />;
         }
@@ -292,10 +303,20 @@ function MarkdownViewImpl({
         }
         let html = segmentHtml[i] || '';
         if (q && typeof markSearchInHtml === 'function') {
+          const hasOcc =
+            searchOccurrenceIndex != null &&
+            Number.isFinite(Number(searchOccurrenceIndex));
+          const stats = { count: 0 };
           html = markSearchInHtml(html, q, {
-            currentStart: searchCurrentStart,
-            occurrenceIndex: searchOccurrenceIndex,
+            stats,
+            // currentStart is a source offset: only meaningful without an
+            // occurrence index (it never lines up with rendered text).
+            currentStart: hasOcc ? null : searchCurrentStart,
+            occurrenceIndex: hasOcc
+              ? Number(searchOccurrenceIndex) - occBefore
+              : null,
           });
+          occBefore += stats.count;
         }
         return (
           <MdHtmlSegment

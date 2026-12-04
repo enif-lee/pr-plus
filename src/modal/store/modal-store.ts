@@ -54,6 +54,11 @@ export interface ModalUiState {
   editingComment: { kind: string; id: number | string } | null;
   paletteOpen: boolean;
   paletteQuery: string;
+  /**
+   * Conversation footer tab. Pending review threads render (and are ⌥J/K and
+   * ↑/↓ stops) only in 'review'.
+   */
+  composerMode: 'comment' | 'review';
   picker: PickerState | null;
   /**
    * Conversation keyboard focus anchor (issue-comment:… / review-group:… /
@@ -113,6 +118,7 @@ export interface ModalUiState {
   setEditingBody: (v: boolean) => void;
   setEditingComment: (v: ModalUiState['editingComment']) => void;
   setPaletteOpen: (v: boolean) => void;
+  setComposerMode: (m: 'comment' | 'review') => void;
   setPaletteQuery: (q: string) => void;
   setPicker: (p: any) => void;
   setFocusedConversationAnchor: (a: string | null) => void;
@@ -129,6 +135,14 @@ export interface ModalUiState {
   setActiveDiffCommentId: (id: string | number | null) => void;
   setFocusedThreadUnitId: (id: string | null) => void;
   resetForClose: () => void;
+  /** Drop every unsent draft (after the user confirmed leaving the PR). */
+  discardUnsavedInput: () => void;
+  /**
+   * Another PR is opening: drop the previous PR's drafts, edit modes, filters,
+   * search and diff view state. The session restore then re-applies the new
+   * PR's own saved view.
+   */
+  resetPrScopedUi: () => void;
   hydrateLocalDetail: (detail: PrDetail | null | undefined) => void;
 }
 
@@ -189,6 +203,7 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
   editingComment: null,
   paletteOpen: false,
   paletteQuery: '',
+  composerMode: 'comment',
   picker: null,
   focusedConversationAnchor: null,
   pendingConversationNavAnchor: null,
@@ -311,6 +326,10 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
   setEditingBody: (v) => set({ editingBody: v }),
   setEditingComment: (v) => set({ editingComment: v }),
   setPaletteOpen: (v) => set({ paletteOpen: v }),
+  setComposerMode: (m) => {
+    if (get().composerMode === m) return;
+    set({ composerMode: m });
+  },
   setPaletteQuery: (q) => set({ paletteQuery: q }),
   setPicker: (p) =>
     set((s) => ({ picker: typeof p === 'function' ? p(s.picker) : p })),
@@ -438,6 +457,45 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
     }
   },
   hydrateLocalDetail: (detail) => {
+  },
+  discardUnsavedInput: () =>
+    set((s) => ({
+      commentText: '',
+      selectionDraft: '',
+      showSelectionComposer: false,
+      replyDrafts: {},
+      pendingReview: { ...s.pendingReview, body: '' },
+      editingBody: false,
+      editingComment: null,
+    })),
+  resetPrScopedUi: () => {
+    set((s) => ({
+      commentText: '',
+      selectionDraft: '',
+      showSelectionComposer: false,
+      selectionIslandLeaving: false,
+      lineSelection: null,
+      replyDrafts: {},
+      pendingReview: { ...s.pendingReview, body: '' },
+      editingBody: false,
+      editingComment: null,
+      fileQuery: '',
+      searchOpen: false,
+      searchQuery: '',
+      searchHits: [],
+      searchHitIndex: -1,
+      collapsedFiles: new Set<string>(),
+      viewedPaths: new Set<string>(),
+      activeFilePath: null,
+      scrollTop: 0,
+      timelinePage: 1,
+      picker: null,
+    }));
+    // Setters keep the <html> focus stamps in sync.
+    get().setActiveDiffCommentId(null);
+    get().setFocusedThreadUnitId(null);
+    // The URI sync turns a leftover anchor into the next PR's `c:<id>` position.
+    get().requestConversationNav(null);
   },
   resetForClose: () => {
     syncActionBusyDom(false, null);

@@ -8,7 +8,9 @@ import { isSideActionAllowedOnLayout } from '../lib/layout-side-actions';
 import { resolveReactionAddControl } from '../lib/comment-reactions';
 import { resolveContextCommentActionControl } from '../lib/context-thread-dom';
 import {
+  findTypeToComposeTarget,
   isPendingReviewBoxKeyboardFocus,
+  isTypeToComposeKey,
   shouldPreventConvArrowFallback,
 } from '../lib/shortcut-policy';
 import {
@@ -498,6 +500,23 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
           act.dismissPaletteLayer?.();
         }
         return;
+      }
+
+      // Printable key on a focused composer without a caret: open its textarea
+      // now; the key's default action then types into it (no preventDefault).
+      if (isTypeToComposeKey(e)) {
+        const mdc = findTypeToComposeTarget({
+          activeElement: doc?.activeElement,
+          doc,
+          layoutMode: useModalStore.getState().layoutMode || ui.layoutMode,
+        });
+        if (mdc) {
+          e.stopPropagation();
+          mdc.dispatchEvent(
+            new CustomEvent('prp-composer-type-start', { cancelable: true })
+          );
+          return;
+        }
       }
 
       // Inputs with their own keyboard navigation must see the original event.

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { MarkdownView } from './MarkdownView';
 import {
   buildAttachmentMarkdown,
@@ -25,6 +25,8 @@ import {
   placeComposerSuggestMenu,
 } from '@lib/markdown-composer';
 import { scrollFocusedComposerIntoView } from '@lib/context-thread-dom';
+import { COMPOSER_CONTEXT_SHORTCUT } from '@lib/shortcut-policy-constants';
+import { ShortcutHint } from './ShortcutHint';
 import { useMentionableDirectory } from '../../hooks/useMentionableDirectory';
 import { Avatar } from './Avatar';
 
@@ -32,6 +34,11 @@ import { Avatar } from './Avatar';
  * Write / Preview markdown composer (no B/I/code toolbar).
  * Supports paste & drag-drop attachment, @mentions, /slash commands, and `:emoji`.
  */
+const togglePreviewLabel =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
+    ? COMPOSER_CONTEXT_SHORTCUT.togglePreview.labelMac
+    : COMPOSER_CONTEXT_SHORTCUT.togglePreview.labelWin;
+
 export function MarkdownComposer({
   value,
   onChange,
@@ -68,9 +75,21 @@ export function MarkdownComposer({
     placement: 'above' | 'below';
   } | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLUListElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Latest text, for uploads that finish after the user kept typing. */
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  /** False once unmounted (PR switch, form closed): a late upload is dropped. */
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   /** When kind+query stays the same, keep menuIndex (arrow keys must not reset). */
   const menuKeyRef = useRef('');
   const mentionDir = useMentionableDirectory(mentionCandidates);
@@ -191,6 +210,14 @@ export function MarkdownComposer({
     }
   }, [open, focused, tab, disabled]);
 
+  /** Preview keeps keyboard focus inside the composer (⌘⇧P back, type to write). */
+  useLayoutEffect(() => {
+    if (tab !== 'preview' || !focused) return;
+    const el = previewRef.current;
+    if (!el || (typeof document !== 'undefined' && el.contains(document.activeElement))) return;
+    el.focus({ preventScroll: true });
+  }, [tab, focused]);
+
   /**
    * Keep the full form (tabs + textarea + action buttons) inside the product
    * scroller when focus opens the composer or the form grows while typing.
@@ -301,17 +328,42 @@ export function MarkdownComposer({
         }
       });
     };
+    // A printable key on a focused-but-closed composer (box focus, ghost,
+    // Preview): mount + focus the textarea synchronously inside keydown so the
+    // browser inserts that key (and any IME composition) into it.
+    const onTypeStart = (ev: Event) => {
+      if (disabled) return;
+      ev.preventDefault?.();
+      clearBlurTimer();
+      flushSync(() => {
+        setFocused(true);
+        setTab('write');
+      });
+      const ta = taRef.current;
+      if (!ta) return;
+      // The open layout effect may already have focused it (caret at 0).
+      ta.focus({ preventScroll: true });
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      try {
+        onComposerFocusChange?.(true);
+      } catch {
+        /* ignore */
+      }
+    };
+    root.addEventListener('prp-composer-type-start', onTypeStart);
     root.addEventListener('prp-composer-emoji', onEmoji);
     root.addEventListener('prp-composer-submit', onSubmitEv);
     root.addEventListener('prp-composer-focus-input', onFocusIn);
     return () => {
+      root.removeEventListener('prp-composer-type-start', onTypeStart);
       root.removeEventListener('prp-composer-emoji', onEmoji);
       root.removeEventListener('prp-composer-submit', onSubmitEv);
       root.removeEventListener('prp-composer-focus-input', onFocusIn);
     };
-    // insertEmojiTrigger / requestSubmit close over latest props
+    // insertEmojiTrigger / requestSubmit close over latest props.
+    // `open` swaps the root node (ghost ↔ form): re-attach to the live one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, disabled, onSubmitRequest, onChange]);
+  }, [value, disabled, onSubmitRequest, onChange, open]);
 
   function clearBlurTimer() {
     if (blurTimerRef.current) {
@@ -373,7 +425,12 @@ export function MarkdownComposer({
     menuKeyRef.current = '';
     setMenuIndex(0);
     if (next === 'write') {
-      requestAnimationFrame(() => taRef.current?.focus());
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      });
     }
   }
 
@@ -579,12 +636,13 @@ export function MarkdownComposer({
     const files = Array.from(fileList as FileList);
     if (!files.length) return;
     setUploadMsg('Uploading…');
-    let text = String(value || '');
-    let cursor =
+    const startText = String(value || '');
+    const startCursor =
       taRef.current && document.activeElement === taRef.current
         ? taRef.current.selectionStart
-        : text.length;
+        : startText.length;
     try {
+      const snips: string[] = [];
       for (const file of files) {
         const url = await onUploadFile({
           file,
@@ -593,10 +651,18 @@ export function MarkdownComposer({
           size: file.size,
         });
         if (!url) continue;
-        const snip = buildAttachmentMarkdown(file.name, url, {
-          isImage: isGithubImageAttachment(file.name, file.type),
-          isVideo: isGithubVideoAttachment(file.name, file.type),
-        });
+        snips.push(
+          buildAttachmentMarkdown(file.name, url, {
+            isImage: isGithubImageAttachment(file.name, file.type),
+            isVideo: isGithubVideoAttachment(file.name, file.type),
+          })
+        );
+      }
+      if (!mountedRef.current) return;
+      // Text typed during the upload stays; the links then go at the end.
+      let text = String(valueRef.current || '');
+      let cursor = text === startText ? startCursor : text.length;
+      for (const snip of snips) {
         const next = insertMarkdownAtCursor(text, cursor, snip);
         text = next.text;
         cursor = next.cursor;
@@ -611,7 +677,7 @@ export function MarkdownComposer({
         }
       });
     } catch (err: any) {
-      setUploadMsg(err?.message || String(err));
+      if (mountedRef.current) setUploadMsg(err?.message || String(err));
     }
   }
 
@@ -697,6 +763,20 @@ export function MarkdownComposer({
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
+      onKeyDown={(e) => {
+        if (
+          showTabs &&
+          !disabled &&
+          (e.metaKey || e.ctrlKey) &&
+          e.shiftKey &&
+          !e.altKey &&
+          e.code === 'KeyP'
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          selectTab(tab === 'write' ? 'preview' : 'write');
+        }
+      }}
     >
       {showTabs ? (
         <div className="prp-mdc__tabs" role="tablist">
@@ -707,16 +787,20 @@ export function MarkdownComposer({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => selectTab('write')}
             disabled={disabled}
+            title={togglePreviewLabel}
           >
             Write
           </button>
           <button
             type="button"
-            className={tab === 'preview' ? 'prp-tab prp-tab--active' : 'prp-tab'}
+            className={`${tab === 'preview' ? 'prp-tab prp-tab--active' : 'prp-tab'} prp-opt-hint-host`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => selectTab('preview')}
             disabled={disabled}
+            title={togglePreviewLabel}
           >
+            {/* One badge for the Write ↔ Preview toggle (same chord both ways). */}
+            <ShortcutHint label={togglePreviewLabel} preferredPlacement="top" />
             Preview
           </button>
         </div>
@@ -882,6 +966,7 @@ export function MarkdownComposer({
         </div>
       ) : (
         <div
+          ref={previewRef}
           className="prp-mdc__preview"
           tabIndex={-1}
           style={

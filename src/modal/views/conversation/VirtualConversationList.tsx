@@ -249,6 +249,31 @@ function VirtualConversationListImpl(props: any) {
   });
   navLayoutRef.current = { rows, offsets, viewportHeight };
 
+  /**
+   * Diff ↔ Conversation: rows can be inserted above the focused row while this
+   * list is hidden (Diff loads every review thread). A focused row that was on
+   * screen when Diff opened is brought back on screen when Conversation returns.
+   */
+  const diffActive = useModalStore((s) => s.layoutMode === 'diff');
+  const focusOnScreenAtLeaveRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const st = useModalStore.getState();
+    const a = st.focusedConversationAnchor;
+    if (diffActive) {
+      const { rows: r, offsets: o, viewportHeight: vh } = navLayoutRef.current;
+      const j = a ? indexForConversationAnchor(r, a) : -1;
+      const top = scrollerRef.current?.scrollTop ?? scrollTop;
+      const onScreen =
+        j >= 0 && (o[j] || 0) < top + vh && (o[j + 1] ?? o[j] ?? 0) > top;
+      focusOnScreenAtLeaveRef.current = onScreen ? a : null;
+      return;
+    }
+    const keep = focusOnScreenAtLeaveRef.current;
+    focusOnScreenAtLeaveRef.current = null;
+    if (keep && keep === a) st.requestConversationNav(a, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diffActive]);
+
   useLayoutEffect(() => {
     const a = String(pendingNavAnchor || '').trim();
     if (!a) return undefined;

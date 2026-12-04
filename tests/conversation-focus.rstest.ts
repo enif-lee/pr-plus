@@ -155,6 +155,28 @@ describe('listConversationCommentFocusTargets', () => {
       'composer',
     ]);
   });
+
+  test('Comment tab hides pending threads: description steps straight to composer', () => {
+    const items = [
+      { id: 10, kind: 'issue-comment' },
+      {
+        id: 99,
+        kind: 'review-group',
+        pending: true,
+        threads: [{ id: 501, path: 'a.ts' }],
+      },
+    ];
+    const opts = { reverseComments: true, pendingThreads: false };
+    expect(
+      listConversationCommentFocusTargets(items, opts).map((x) => x.anchor)
+    ).toEqual(['body', 'composer', 'merge', 'issue-comment:10']);
+    expect(stepConversationCommentFocus(items, 'body', 1, opts)?.anchor).toBe(
+      'composer'
+    );
+    expect(stepConversationCommentFocus(items, 'composer', -1, opts)?.anchor).toBe(
+      'body'
+    );
+  });
 });
 
 describe('stepConversationCommentFocus / pick', () => {

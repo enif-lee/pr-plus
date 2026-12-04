@@ -312,14 +312,14 @@ export function AsideCompactRail({
     <div className="prp-aside-compact" aria-label="Pull request metadata (compact)">
       {/* Empty groups are omitted entirely when collapsed. */}
       {reviewers.length ? (
-        <section className="prp-aside-compact__group" aria-label={t('meta_reviewers')}>
+        <section className="prp-aside-compact__group" data-prp-rail-group="reviewers" aria-label={t('meta_reviewers')}>
           <h3 className="prp-aside-compact__label">{t('meta_reviewers')}</h3>
           <AvatarStack people={reviewers} withStatusRing />
         </section>
       ) : null}
 
       {assignees.length ? (
-        <section className="prp-aside-compact__group" aria-label={t('meta_assignees')}>
+        <section className="prp-aside-compact__group" data-prp-rail-group="assignees" aria-label={t('meta_assignees')}>
           <h3 className="prp-aside-compact__label">{t('meta_assignees')}</h3>
           <AvatarStack people={assignees} />
         </section>
@@ -343,7 +343,7 @@ export function AsideCompactRail({
       ) : null}
 
       {labelItems.length ? (
-        <section className="prp-aside-compact__group" aria-label={t('meta_labels')}>
+        <section className="prp-aside-compact__group" data-prp-rail-group="labels" aria-label={t('meta_labels')}>
           <h3 className="prp-aside-compact__label">{t('meta_labels')}</h3>
           <div className="prp-aside-compact__labels">
             {labelItems.map((l: any) => (
@@ -397,7 +397,7 @@ export function AsideCompactRail({
       ) : null}
 
       {showMilestone ? (
-        <section className="prp-aside-compact__group" aria-label={t('meta_milestone')}>
+        <section className="prp-aside-compact__group" data-prp-rail-group="milestone" aria-label={t('meta_milestone')}>
           <h3 className="prp-aside-compact__label">{t('meta_milestone')}</h3>
           <span className="prp-aside-compact__pill prp-has-tip" tabIndex={0}>
             <span className="prp-aside-compact__pill-txt">

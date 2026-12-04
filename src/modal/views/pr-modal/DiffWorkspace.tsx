@@ -541,6 +541,7 @@ export function DiffWorkspace(p: DiffWorkspaceProps) {
           }
         />
         <VirtualDiff
+          prKey={`${detail.owner || ''}/${detail.repo || ''}#${detail.number || ''}`}
           virtualRows={virtualRows}
           scrollTop={scrollTop}
           viewportHeight={viewportHeight}

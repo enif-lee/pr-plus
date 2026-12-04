@@ -153,6 +153,8 @@ const ensurePrTags = useCallback(async () => {
 useEffect(() => {
   tagsLoadedForKeyRef.current = '';
   tagsLoadGenRef.current += 1;
+  // The dropped generation never clears its own spinner.
+  setPrTagsLoading(false);
 }, [prIdentity]);
 
 useEffect(() => {

@@ -76,10 +76,22 @@ export function useThreadCommentsAndGap(b: any) {
         if (!api?.getRepoFileText) {
           throw new Error('File read API unavailable');
         }
+        const ref = detail.headSha || detail.headRef;
         const res = await api.getRepoFileText(detail.owner, detail.repo, {
           path,
-          ref: detail.headSha || detail.headRef,
+          ref,
         });
+        // Another PR (or a new head) by now: these lines are not its file.
+        const live = detailRef?.current;
+        if (
+          !live ||
+          live.owner !== detail.owner ||
+          live.repo !== detail.repo ||
+          Number(live.number) !== Number(detail.number) ||
+          Boolean(live.headSha && detail.headSha && live.headSha !== detail.headSha)
+        ) {
+          return;
+        }
         lines = String(res?.text ?? '').split('\n');
         // split keeps a trailing empty entry when file ends with \n — matches editors
         setDiffFileLines((prev) => {

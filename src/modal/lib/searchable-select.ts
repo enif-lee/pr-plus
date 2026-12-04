@@ -104,6 +104,33 @@ export function layoutSselectPopover(input: {
 }
 
 /**
+ * Beside a side rail (collapsed sidebar): the panel's right edge sits `gap`
+ * left of the rail, its top level with the rail section, clamped into view.
+ */
+export function layoutSselectBesideRail(input: {
+  rail: { top?: number; left?: number };
+  viewport: { width?: number; height?: number };
+  panelHeight?: number;
+  width: number;
+  gap?: number;
+  edge?: number;
+}): { top: number; left: number; width: number } {
+  const edge = Math.max(0, Number(input.edge) || 8);
+  const gap = Number.isFinite(Number(input.gap)) ? Number(input.gap) : 6;
+  const vw = Math.max(0, Number(input.viewport?.width) || 0);
+  const vh = Math.max(0, Number(input.viewport?.height) || 0);
+  const width = Math.max(0, Number(input.width) || 0);
+  const panelH = Math.max(0, Number(input.panelHeight) || 0);
+  let left = (Number(input.rail?.left) || 0) - gap - width;
+  if (vw > 0) left = Math.min(left, vw - width - edge);
+  left = Math.max(edge, left);
+  let top = Number(input.rail?.top) || 0;
+  if (vh > 0 && panelH > 0) top = Math.min(top, vh - panelH - edge);
+  top = Math.max(edge, top);
+  return { top, left, width };
+}
+
+/**
  * ⌥1 / ⌥2 / ⌥3 → filtered option index 0..2 (single-select quick pick).
  * Ignores meta/ctrl/shift so it does not steal ⌘1 / etc.
  */

@@ -22,8 +22,14 @@ export function AsideSection({
   loading = false,
   /** Fires when open toggles (collapsible only). */
   onOpenChange = null,
-  /** Fires once the first time the section transitions to open. */
-  onFirstOpen = null,
+  /**
+   * Lazy body load: called when the section is open and `needsLoad`, and again
+   * whenever `loadKey` changes (a new PR / head drops the shell's in-flight
+   * loads). A failed load is not retried until the key changes.
+   */
+  onLoad = null,
+  needsLoad = false,
+  loadKey = '',
   ...rest
 }: {
   title?: any;
@@ -34,7 +40,9 @@ export function AsideSection({
   defaultOpen?: boolean;
   loading?: boolean;
   onOpenChange?: ((open: boolean) => void) | null;
-  onFirstOpen?: (() => void) | null;
+  onLoad?: (() => void) | null;
+  needsLoad?: boolean;
+  loadKey?: string;
   [key: string]: any;
 }) {
   // Title minus a trailing " (N)" count, which changes as data loads.
@@ -47,19 +55,21 @@ export function AsideSection({
       ? Boolean(sectionOpenMemory.get(memoryKey))
       : Boolean(defaultOpen)
   );
-  const firstOpenFired = useRef(Boolean(defaultOpen));
-  // Restored open while defaultOpen=false: run the lazy first-open load.
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+  // Deferred past this commit: the shell resets its per-PR load latches in
+  // effects that run after this child's.
   useEffect(() => {
-    if (open && !firstOpenFired.current) {
-      firstOpenFired.current = true;
+    if (!open || !needsLoad) return undefined;
+    const id = setTimeout(() => {
       try {
-        onFirstOpen?.();
+        onLoadRef.current?.();
       } catch {
         /* ignore */
       }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [open, needsLoad, loadKey]);
   const hasHead = title != null || actions != null;
   const titleIsPlain =
     title == null || typeof title === 'string' || typeof title === 'number';
@@ -74,18 +84,7 @@ export function AsideSection({
     } catch {
       /* ignore */
     }
-    if (next && !firstOpenFired.current) {
-      firstOpenFired.current = true;
-      try {
-        onFirstOpen?.();
-      } catch {
-        /* ignore */
-      }
-    }
   }
-
-  // defaultOpen=true: fire first-open once after mount if consumer cares
-  // (lazy panels use defaultOpen=false)
 
   const titleNode = titleIsPlain ? (
     <h3 className="prp-aside-section__title m-0 text-xs font-semibold leading-snug">

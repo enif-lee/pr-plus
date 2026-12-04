@@ -384,6 +384,7 @@ export function Header(props: any) {
     setEditingTitle(false);
     setTitleDraft('');
     setTitleInputWidthPx(null);
+    setPendingTitle(null);
   }, [detail?.owner, detail?.repo, detail?.number]);
 
   // Diff only — conversation never densifies by panel width

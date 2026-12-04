@@ -4,6 +4,7 @@ import {
   filterSelectOptions,
   labelColorCss,
   layoutSselectPopover,
+  layoutSselectBesideRail,
   pickFilteredOptionByIndex,
   queryMatchesOption,
   resolveOptDigitPickIndex,
@@ -49,6 +50,11 @@ export function SearchableSelect({
   anchorRef,
   anchorKey = null,
   /**
+   * Used when the anchor is not on screen (collapsed sidebar): the panel opens
+   * beside this element (e.g. the matching sidebar rail section).
+   */
+  fallbackAnchor = null,
+  /**
    * Preferred open direction.
    * - bottom (default): open below the anchor; flip above only when space is insufficient
    * - top: open above; flip below only when space is insufficient
@@ -81,6 +87,8 @@ export function SearchableSelect({
   const footerVisible =
     showFooter == null ? Boolean(multi) : Boolean(showFooter);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const fallbackAnchorRef = useRef(fallbackAnchor);
+  fallbackAnchorRef.current = fallbackAnchor;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const returnFocusRef = useRef<{ target: HTMLElement; composer: HTMLElement | null } | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -133,14 +141,22 @@ export function SearchableSelect({
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       const panelHeight = panelRef.current?.offsetHeight || 0;
       const width = Math.min(minWidth, Math.max(0, viewport.width - 16));
-      // Keyboard/palette actions can open a picker without a visible trigger.
+      // Keyboard/palette actions can open a picker without a visible trigger:
+      // beside the fallback (sidebar rail) when shown, else centered.
+      const fb =
+        r && (r.width || r.height)
+          ? null
+          : (fallbackAnchorRef.current?.() as HTMLElement | null) || null;
+      const fr = fb?.getBoundingClientRect();
       const next = r && (r.width || r.height)
         ? layoutSselectPopover({ anchor: r, viewport, panelHeight, minWidth, maxWidth, placement })
-        : {
-            top: Math.max(8, (viewport.height - panelHeight) / 2),
-            left: (viewport.width - width) / 2,
-            width,
-          };
+        : fr && (fr.width || fr.height)
+          ? layoutSselectBesideRail({ rail: fr, viewport, panelHeight, width })
+          : {
+              top: Math.max(8, (viewport.height - panelHeight) / 2),
+              left: (viewport.width - width) / 2,
+              width,
+            };
       setPos((prev) => {
         if (
           prev &&

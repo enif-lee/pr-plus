@@ -61,6 +61,50 @@ export function isPendingReviewBoxKeyboardFocus(
   }
 }
 
+/** Unmodified printable key (or the IME's first `Process` keydown). */
+export function isTypeToComposeKey(e: {
+  key?: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+}): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  const key = String(e.key || '');
+  return (key.length === 1 && key !== ' ') || key === 'Process';
+}
+
+/**
+ * Composer a printable key should start typing into: keyboard focus is on a
+ * composer without a live caret (collapsed ghost, Preview, or Conversation
+ * box focus on the comment form).
+ */
+export function findTypeToComposeTarget(opts: {
+  activeElement?: Element | null;
+  doc?: Document | null;
+  layoutMode?: string | null;
+} = {}): HTMLElement | null {
+  const ae = (opts.activeElement || null) as HTMLElement | null;
+  if (ae && isEditableKeyboardTarget(ae)) return null;
+  const own = ae?.closest?.('[data-prp-composer]') as HTMLElement | null;
+  if (own) return own;
+  if (String(opts.layoutMode || '').toLowerCase() === 'diff') return null;
+  const host = opts.doc?.querySelector?.(
+    '.prp-composer-focus-host--focused'
+  ) as HTMLElement | null;
+  if (!host) return null;
+  // Box focus is only the ring: real focus elsewhere (picker, menu) keeps its keys.
+  const doc = opts.doc as Document;
+  if (ae && ae !== doc.body && ae !== doc.documentElement && !host.contains(ae)) {
+    return null;
+  }
+  // Main field only — Review mode lists pending threads (with reply boxes) first.
+  return (
+    (host.querySelector(
+      '.prp-composer__field-hint > [data-prp-composer]'
+    ) as HTMLElement | null) || null
+  );
+}
+
 export function isComposerKeyboardTarget(
   el: EventTarget | null | undefined
 ): boolean {

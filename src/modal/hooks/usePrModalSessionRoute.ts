@@ -132,6 +132,11 @@ export function usePrModalSessionRoute(b: any) {
     ) {
       return;
     }
+    // Same PR re-opened (new open session, or a new root after a modal ↔
+    // embed swap: the module key outlives the root) keeps its live drafts.
+    const prevPrKey = String(
+      routeRestoreKeyRef.current || restoredSessionPrKey || ''
+    ).split('@')[0];
     routeRestoreKeyRef.current = key;
     restoredSessionPrKey = key;
     if (selectionInteractedRef) selectionInteractedRef.current = false;
@@ -146,7 +151,10 @@ export function usePrModalSessionRoute(b: any) {
       positionVerifyTimerRef.current = null;
     }
     setRouteWriteReady(false);
-    // Zustand survives host unmount — never carry focused comment into a new PR URI
+    // Zustand survives host unmount and PR switches. The previous PR's drafts
+    // and view state were flushed to its own session entry by the save
+    // effect's cleanup, which runs before this effect.
+    if (prevPrKey !== prKey) useModalStore.getState().resetPrScopedUi();
     setCommentIndex(-1);
     setLineSelection(null);
     setSelectionDraft('');
@@ -237,15 +245,28 @@ export function usePrModalSessionRoute(b: any) {
           stored.selectionIslandPhase === 'comment' ? 'comment' : 'actions'
         );
       }
-      if (typeof stored.commentText === 'string' && stored.commentText) {
-        setCommentText(stored.commentText);
-      }
       if (
         Number.isFinite(Number(stored.scrollTop)) &&
         Number(stored.scrollTop) > 0
       ) {
         setScrollTop(Math.floor(Number(stored.scrollTop)));
       }
+    }
+
+    // The comment draft belongs to the PR, not to the page it was typed on:
+    // restore it even when the page gate above refused the rest (otherwise
+    // the next save overwrites it with the empty reset value).
+    if (
+      typeof stored?.commentText === 'string' &&
+      stored.commentText &&
+      canRestoreSessionView(stored, {
+        owner: detail.owner,
+        repo: detail.repo,
+        number: detail.number,
+        page: null,
+      })
+    ) {
+      setCommentText(stored.commentText);
     }
 
     // Allow URI writes after restore paints
