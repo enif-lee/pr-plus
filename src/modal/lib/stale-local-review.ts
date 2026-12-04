@@ -70,9 +70,29 @@ export function noteDiscardedPendingBodies(
   }
 }
 
-export function isDiscardedPendingBody(detail: any, body: any): boolean {
+export function isDiscardedPendingBody(
+  detail: any,
+  body: any,
+  comment?: any
+): boolean {
   const t = String(body || '').trim();
   if (!t) return false;
+  // Never tombstone published comments authored by someone other than the viewer.
+  if (comment && typeof comment === 'object') {
+    const viewer = String(
+      detail?.viewerLogin || detail?.viewer_login || ''
+    )
+      .trim()
+      .toLowerCase();
+    const author = String(
+      comment.author || comment.user?.login || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (viewer && author && author !== viewer) {
+      return false;
+    }
+  }
   const key = prDetailKey(detail?.owner, detail?.repo, detail?.number);
   if (!key.endsWith('#0')) {
     const map = readSessionBodyMap();
@@ -160,20 +180,45 @@ export function mergeCommentsHostFirst(
       const hostBody = String(h.body ?? h.bodyText ?? '').trim();
       const cacheBody = String(c.body ?? c.bodyText ?? '').trim();
       if (!hostBody && cacheBody) {
-        byId.set(key, { ...c, ...h, body: h.body || c.body });
+        const filledBody =
+          String(c.body ?? '').trim() ? c.body : c.bodyText ?? c.body;
+        byId.set(key, { ...c, ...h, body: filledBody });
       }
     }
     return [...byId.values()];
   }
 
-  // Progressive / empty host: reinject cache with pending + ghost rules.
-  return filterCacheReviewCommentsForCore(cache, {
+  // Progressive / non-authoritative host: keep non-ghost host rows and union filtered cache rows.
+  const filteredCache = filterCacheReviewCommentsForCore(cache, {
     ...networkDetail,
     reviewComments: host,
     viewerPendingReview:
       networkDetail?.viewerPendingReview ??
       (networkHasPending ? { id: 1 } : null),
   });
+  const byId = new Map<string, any>();
+  for (const c of filteredCache) {
+    if (!c || c.id == null) continue;
+    byId.set(String(c.id), c);
+  }
+  for (const h of host) {
+    if (!h || h.id == null) continue;
+    if (isUnverifiedLocalOnlyReviewComment(h)) continue;
+    const key = String(h.id);
+    const prev = byId.get(key);
+    if (prev) {
+      const hostBody = String(h.body ?? h.bodyText ?? '').trim();
+      const cacheBody = String(prev.body ?? prev.bodyText ?? '').trim();
+      if (!hostBody && cacheBody) {
+        const filledBody =
+          String(prev.body ?? '').trim() ? prev.body : prev.bodyText ?? prev.body;
+        byId.set(key, { ...prev, ...h, body: filledBody });
+        continue;
+      }
+    }
+    byId.set(key, h);
+  }
+  return [...byId.values()];
 }
 
 /**
@@ -203,7 +248,7 @@ export function filterCacheReviewCommentsForCore(
     const body = String(c.body ?? c.bodyText ?? '').trim();
     // Body tombs only block demoted non-pending reinject; live pending from
     // network is handled by detailHasViewerPending, not body match.
-    if (!c.pending && isDiscardedPendingBody(networkDetail, body)) return false;
+    if (!c.pending && isDiscardedPendingBody(networkDetail, body, c)) return false;
     // Discarded PENDING must not reappear from IDB after server delete
     if (c.pending) return networkHasPending;
     // Orphan rows that still carry pendingReviewId with no network PENDING

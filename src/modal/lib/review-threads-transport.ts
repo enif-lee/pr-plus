@@ -517,6 +517,14 @@ export function buildRestReviewThreadsPageFromComments(
 export function countCommentsForThread(pageOrDetail: any, threadNodeId: any, thread: any = null) {
   const id = String(threadNodeId || '');
   if (!id) return 0;
+  if (
+    thread &&
+    typeof thread.commentCount === 'number' &&
+    Number.isFinite(thread.commentCount) &&
+    thread.commentCount >= 0
+  ) {
+    return thread.commentCount;
+  }
   if (thread && Array.isArray(thread.commentIds) && thread.commentIds.length) {
     return thread.commentIds.length;
   }

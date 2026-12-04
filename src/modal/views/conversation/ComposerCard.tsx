@@ -10,16 +10,15 @@ import { MarkdownComposer } from '@common/MarkdownComposer';
 import { ShortcutHint } from '@common/ShortcutHint';
 import { useT } from '@lib/locale-context';
 import { useDomainDetail } from '../../app/domain-detail-context';
-import { pendingReviewCount } from '@lib/pending-review';
 import { ACTION_BUSY, isActionLoading } from '@lib/action-busy';
-import { useBusyKey } from '../../store/modal-store';
+import { useBusyKey, useModalStore } from '../../store/modal-store';
 
 export function ComposerCard({
   composerMode,
   setComposerMode,
   pendingCount,
   pendingReviewGroup,
-  commentText,
+  commentText: commentTextProp,
   setCommentText,
   actionBusy,
   detail: detailProp,
@@ -41,7 +40,8 @@ export function ComposerCard({
   setComposerMode: (m: 'comment' | 'review') => void;
   pendingCount: number;
   pendingReviewGroup: any;
-  commentText: string;
+  /** undefined → subscribe to the store (leaf; parent does not re-render per keystroke). */
+  commentText?: string;
   setCommentText: (v: string) => void;
   actionBusy?: boolean;
   detail: any;
@@ -60,6 +60,9 @@ export function ComposerCard({
 }) {
   const t = useT();
   const busyKey = useBusyKey();
+  const storeCommentText = useModalStore((s) => s.commentText);
+  const commentText =
+    commentTextProp !== undefined ? commentTextProp : storeCommentText;
   // Host-data-first: prefer DomainContext when parent props lag progressive host.
   const domainDetail = useDomainDetail();
   const detail = domainDetail || detailProp;

@@ -25,10 +25,6 @@ export function normalizeShell(value: unknown): ShellMode {
   return SHELL_MODAL;
 }
 
-export function isValidShell(value: unknown): boolean {
-  return value === SHELL_MODAL || value === SHELL_SHEET;
-}
-
 export function toggleShell(shell: unknown): ShellMode {
   return normalizeShell(shell) === SHELL_SHEET ? SHELL_MODAL : SHELL_SHEET;
 }
@@ -39,14 +35,6 @@ export function toggleShell(shell: unknown): ShellMode {
  */
 export function shellClassName(shell: unknown): string {
   return normalizeShell(shell) === SHELL_SHEET ? 'prp-shell--sheet' : 'prp-shell--modal';
-}
-
-/**
- * Combine content layout classes with shell classes.
- * @param {string} layoutCls from layoutClassName(mode)
- */
-export function withShellClass(layoutCls: string, shell: unknown): string {
-  return `${String(layoutCls || '').trim()} ${shellClassName(shell)}`.trim();
 }
 
 export function serializeShellPref(shell: unknown): string {

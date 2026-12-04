@@ -59,21 +59,6 @@ export const PAGE_EMBED_BUBBLE_SHIELD_EVENTS: readonly string[] = [
   'submit',
 ];
 
-/**
- * Legacy GH header height token (px). Kept for scroll helpers / tests;
- * embed host is now fixed full-viewport and covers the header.
- */
-export const PAGE_EMBED_HEADER_OFFSET_PX = 64;
-
-/**
- * Embed host CSS height policy: full window (covers GH header).
- * Prefer 100dvh in CSS when supported; logical height remains 100vh.
- */
-export const PAGE_EMBED_HOST_HEIGHT_CSS = '100vh';
-
-/** Host stacking: above GH AppHeader so official chrome is covered. */
-export const PAGE_EMBED_HOST_Z_INDEX = 100000;
-
 /** Mark applied to GitHub footer nodes while embed is active */
 export const PAGE_EMBED_FOOTER_HIDDEN_ATTR = 'data-prp-footer-hidden';
 
@@ -221,11 +206,6 @@ export function parsePrPagePath(pathname: unknown): PrPageTarget | null {
   };
 }
 
-/** True when pathname is a PR conversation or files page we embed into. */
-export function isPrEmbedTarget(pathname: unknown): boolean {
-  return parsePrPagePath(pathname) != null;
-}
-
 export function normalizePresentation(value: unknown): PresentationMode {
   const v = String(value || '')
     .trim()
@@ -293,48 +273,6 @@ function clamp(n: number, lo: number, hi: number): number {
   if (n < lo) return lo;
   if (n > hi) return hi;
   return n;
-}
-
-/**
- * Document scroll room when embed is active.
- * Full-window fixed embed covers GH header and locks document scroll →
- * global max is 0 (panel owns the wheel). Callers may still pass layout
- * metrics for tests of alternate policies.
- *
- * @returns max global scrollTop (px).
- */
-export function embedGlobalScrollMax(opts: {
-  viewportHeight: number;
-  headerOffset?: number;
-  /** Embed host height in px (default = viewport = 100vh) */
-  embedHeight?: number;
-  /** Footer contribution after hide (should be 0) */
-  footerHeight?: number;
-  /**
-   * When true (default), fixed full-window cover → no document scroll room.
-   * Set false to compute legacy header+embed flow layout capacity.
-   */
-  coverHeader?: boolean;
-}): number {
-  const cover =
-    opts.coverHeader !== false; /* shipped: cover GH header */
-  if (cover) return 0;
-
-  const vh = Math.max(0, Number(opts.viewportHeight) || 0);
-  const header =
-    opts.headerOffset != null && Number.isFinite(Number(opts.headerOffset))
-      ? Math.max(0, Number(opts.headerOffset))
-      : PAGE_EMBED_HEADER_OFFSET_PX;
-  const embedH =
-    opts.embedHeight != null && Number.isFinite(Number(opts.embedHeight))
-      ? Math.max(0, Number(opts.embedHeight))
-      : vh; // 100vh
-  const footer =
-    opts.footerHeight != null && Number.isFinite(Number(opts.footerHeight))
-      ? Math.max(0, Number(opts.footerHeight))
-      : 0;
-  const content = header + embedH + footer;
-  return Math.max(0, content - vh);
 }
 
 /**

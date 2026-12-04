@@ -4,7 +4,6 @@
  * Domain mutations: src/modal/commands/*
  * Capture hotkeys: src/modal/hooks/usePrModalHotkeys.ts
  * Public entry: PrModalApp.tsx re-exports this shell.
- * PrModalApp.impl.tsx is a thin re-export for legacy path compatibility only.
  */
 import React, {
   useCallback,
@@ -13,11 +12,7 @@ import React, {
   useMemo,
   useRef,
   useState,
-  memo,
-  startTransition,
 } from 'react';
-import { createRoot } from 'react-dom/client';
-import { Button } from '@common/Button';
 import { ActionToast } from '@common/ActionToast';
 import { ShortcutMonitor } from '@common/ShortcutMonitor';
 import { SearchableSelect } from '@common/SearchableSelect';
@@ -28,19 +23,12 @@ import { SearchBar } from '../views/chrome/SearchBar';
 import { CommandPalette } from '../views/chrome/CommandPalette';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { LoadingSkeleton } from '../views/chrome/LoadingSkeleton';
-import {
-  buildMergeConfirmRequest,
-  confirmGateProceed,
-} from '../lib/confirm-gate';
+import { confirmGateProceed } from '../lib/confirm-gate';
 import {
   hasUnsavedModalInput,
   snapshotUnsavedModalInput,
 } from '../lib/unsaved-input';
-import {
-  canUpdateBranch,
-  coerceMergeMethod,
-  type MergeMethod,
-} from '../lib/merge-box-status';
+import { canUpdateBranch, type MergeMethod } from '../lib/merge-box-status';
 import { useThreadCommentsAndGap } from '../hooks/useThreadCommentsAndGap';
 import { useContextThreadActions } from '../hooks/useContextThreadActions';
 import { useSelectionKeyboard } from '../hooks/useSelectionKeyboard';
@@ -56,21 +44,8 @@ import {
   layoutClassName,
   isDiffUnavailable,
 } from '../lib/layout-mode';
-import {
-  conversationDeepLinkApplyKey,
-  decideConversationDeepLinkLayout,
-  shouldAbandonConversationDeepLinkOnExpandDiff,
-} from '../lib/deep-link-layout-intent';
-import {
-  compareCacheKey,
-  isAllCommitsFilter,
-  normalizeDiffCommitFilter,
-  resolveCompareRange,
-  type DiffCommitFilter as DiffCommitFilterState,
-} from '../lib/diff-commit-filter';
-import { filesListNeedsFullFetch } from '../lib/detail-idb';
+import { isAllCommitsFilter, type DiffCommitFilter as DiffCommitFilterState } from '../lib/diff-commit-filter';
 import { ACTION_BUSY } from '../lib/action-busy';
-import { useDetailUiStore } from '../store/detail-ui-store';
 import {
   SHELL_MODAL,
   SHELL_SHEET,
@@ -88,24 +63,14 @@ import {
   shouldShowEmbedChrome,
   resolveEmbedShortcutAction,
 } from '../lib/page-embed';
-import {
-  beginDiffNavPerfSample,
-  endDiffNavPerfSample,
-  installDiffNavPerfGlobal,
-  isDiffNavPerfEnabled,
-} from '../lib/diff-nav-perf';
+import { installDiffNavPerfGlobal } from '../lib/diff-nav-perf';
 import {
   SHEET_DEFAULT_WIDTH,
   MODAL_DEFAULT_WIDTH,
   MODAL_DEFAULT_HEIGHT,
-  SHEET_MIN_WIDTH,
   SHELL_FULLSCREEN_EDGE_PX,
   sheetWidthHitsFullscreen,
   modalSizeHitsFullscreen,
-  MODAL_MIN_WIDTH,
-  MODAL_MAX_WIDTH,
-  MODAL_MIN_HEIGHT,
-  MODAL_MAX_HEIGHT,
   clampSheetWidth,
   conversationMaxWidth,
   clampModalSize,
@@ -133,7 +98,6 @@ import {
   clampFileNavWidth,
   toggleFileNavCollapsed,
   nextFileNavWidthFromDrag,
-  fileNavGridTemplate,
   loadFileNavPref,
   saveFileNavPref,
   resolveFileNavStorage,
@@ -145,7 +109,6 @@ import {
   expandPathInCollapsedSet,
   isPathCollapsed,
   togglePathInCollapsedSet,
-  setPathCollapsedInSet,
   shouldAutoExpandOnFileNav,
 } from '../lib/collapse';
 import {
@@ -156,98 +119,27 @@ import {
   countReviewThreadTotals,
   groupReviewThreads,
   mergeReviewThreadGroupsWithShells,
-  threadCommentsAreLoaded,
   isGraphqlReviewThreadNodeId,
-  toggleViewedPath,
   isPathViewed,
-  resolveRootReviewCommentId,
-  normalizeReviewCommentId,
 } from '../lib/review-threads';
-import {
-  applyReactionToggle,
-  dismissCommentReactionPicker,
-  isCommentReactionPickerOpen,
-} from '../lib/comment-reactions';
-import {
-  filterTagsByCommitShas,
-  getRepoTagsCache,
-  isRepoTagsCacheFresh,
-  mergeNewestFirstTagPage,
-  setRepoTagsCache,
-  type RepoTag,
-} from '../lib/tags-cache';
+import { dismissCommentReactionPicker, isCommentReactionPickerOpen } from '../lib/comment-reactions';
 import { applyHideWhitespaceToFiles } from '../lib/hide-whitespace';
 import {
   applyViewedToggle,
   resolveNextUnreadFile,
   shouldApplyServerViewedPaths,
 } from '../lib/file-viewed';
-import {
-  shouldShowDeleteHeadBranch,
-  resolveDeleteHeadBranchTarget,
-  deleteHeadBranchButtonLabel,
-  shouldAutoCloseOnTerminalTransition,
-} from '../lib/delete-head-branch';
-import {
-  flattenFilesToVirtualRows,
-  fileStartIndexMap,
-  mergeLineRanges,
-  resolveExpandRange,
-  makeExpandBusyKey,
-} from '../lib/diff-rows';
-import {
-  buildNestedFileTree,
-  filesInTreeOrder,
-  flattenVisibleTree,
-  collectDirPaths,
-  filterFilesByExtensions,
-  filterFilesUnreadOnly,
-  filterFilesCommentedOnly,
-  filterFilesExcludePureRenames,
-  hasAnyReviewThreads,
-} from '../lib/file-tree';
-import {
-  sortThreadRootComments,
-  mapCommentsToRowIndices,
-  resolveCommentNav,
-  filterReviewRootsForNav,
-  buildPathOrderMap,
-} from '../lib/comment-nav';
-import {
-  createDefaultDiffReviewFilter,
-  createUnrestrictedDiffReviewFilter,
-
-  filterReviewCommentsForDiffNav,
-  filterReviewRootsForDiffNav,
-  normalizeDiffReviewFilter,
-  toggleDiffReviewStatus,
-  type DiffReviewFilterState,
-  type DiffReviewStatus,
-} from '../lib/diff-review-filter';
+import { shouldAutoCloseOnTerminalTransition } from '../lib/delete-head-branch';
+import { flattenFilesToVirtualRows, fileStartIndexMap } from '../lib/diff-rows';
+import { buildNestedFileTree, filesInTreeOrder, collectDirPaths, filterFilesByExtensions, filterFilesUnreadOnly, filterFilesCommentedOnly, filterFilesExcludePureRenames, hasAnyReviewThreads } from '../lib/file-tree';
+import { filterReviewRootsForNav } from '../lib/comment-nav';
+import { createDefaultDiffReviewFilter, filterReviewCommentsForDiffNav, normalizeDiffReviewFilter, type DiffReviewFilterState, type DiffReviewStatus } from '../lib/diff-review-filter';
 import {
   loadDiffGlobalPrefs,
   saveDiffGlobalPrefs,
   resolveDiffGlobalPrefsStorage,
 } from '../lib/diff-global-prefs';
-import {
-  buildSearchIndex,
-  resolveQuerySearchState,
-  resolveQuerySearchStateAsync,
-  resolveNavSearchState,
-  resolveNavSearchStateForLayout,
-  searchHitRowIndexSet,
-  occurrenceIndexAmongRowHits,
-  isNavigableSearchHit,
-  isSearchHitVisibleInLayout,
-  searchHitHasRowIndex,
-} from '../lib/search-index';
-import {
-  calculateVisibleRange,
-  scrollTopForIndex,
-  scrollTopToRevealIndex,
-  applyProgrammaticDiffScroll,
-  DIFF_HOP_FROM_TOP,
-} from '../lib/virtual-range';
+import { scrollTopForIndex, applyProgrammaticDiffScroll, DIFF_HOP_FROM_TOP } from '../lib/virtual-range';
 import {
   beginLineSelection,
   extendLineSelection,
@@ -256,38 +148,13 @@ import {
   selectionToCommentPayload,
   finalizeSelection,
   selectionGestureMode,
-  isRowInSelection,
-  isSelectableDiffRow,
   isThreadSelection,
   isCodeBodySelection,
-  isInlineCommentRow,
-  isFileHeaderRow,
-  beginSelectionOnRow,
-  selectionBlockRole,
   extractSelectedCodeText,
   githubBlobLinePermalink,
-  parseGotoQuery,
-  selectionFromGoto,
-  moveLineSelection,
-  coalesceSelectionMoveDelta,
-  firstSelectableRowInFile,
-  lastSelectableRowInFile,
-  firstContentNavRowInFile,
-  lastContentNavRowInFile,
-  isSelectionAtFileEdge,
   rebindSelectionRowIndices,
-  findRowIndexForCommentId,
-  SELECTION_ACTIONS_REVEAL_MS,
-  SELECTION_NAV_BUSY_ATTR,
-  resolveSelectionIslandRevealPhase,
-  shouldShowSelectionActionGroup,
-  jumpSelectionToAdjacentChangeRegion,
-  buildChangeRegionIndex,
-  isChangeRegionIndexValid,
   type ChangeRegionIndex,
   browserSelectionCopyText,
-  resolvePendingGotoSelection,
-  resolveGotoPathAmongFiles,
 } from '../lib/line-selection';
 import { copyTextToClipboard } from '../lib/copy-to-clipboard';
 import {
@@ -295,11 +162,11 @@ import {
   formatStartReviewError,
 } from '../lib/pending-review';
 import {
-  parseSuggestionFences, applySuggestionToFileContent, mapLeaveReviewAction,
-  isViewerPrAuthor, canSubmitReviewVerdict, isReviewVerdictKind,
-  buildRerequestReviewerLogins, mapRestReviewComment, mapRestIssueComment, appendOptimisticReviewComment, appendIssueCommentToDetail,
-  stampThreadResolved,
-  applyResolveStamps,
+  mapLeaveReviewAction,
+  isViewerPrAuthor,
+  canSubmitReviewVerdict,
+  isReviewVerdictKind,
+  buildRerequestReviewerLogins,
 } from '../lib/pr-edit-api';
 import { runPaletteCommand as runPaletteCommandImpl } from './pr-modal-run-palette';
 import { activatePaletteControl, collectPaletteControls, openPaletteAsideSection, PALETTE_COMPOSER, PALETTE_TIMELINE_KINDS, readPaletteLinks, type ConversationPaletteHandle } from '../lib/command-palette-ui';
@@ -308,20 +175,12 @@ import { normalizeChecks } from '../lib/checks';
 import { listFileExtensions, formatFileExtensionLabel, toggleFileExtension } from '../lib/file-tree';
 import { listReviewAuthorsFromComments } from '../lib/diff-review-filter';
 import { buildStackBranchSelectOptions, stackBranchHasPathPicker } from '../lib/ui-polish';
-import { installPrModalMutations, installReviewActions, installSideActions } from '../commands';
 import { useCommandContext } from '../hooks/useCommandContext';
 import { usePrModalHotkeys } from '../hooks/usePrModalHotkeys';
 import { DomainDetailProvider } from './domain-detail-context';
 import { createApplyDomainDetailToHost } from '../hooks/useDomainDetailHost';
 import {
-  mapRequestedReviewersFromApi,
-  mapAssigneesFromApi,
-  mapLabelsFromApi,
-  mergeAvatarUrls,
-} from './pr-modal-mappers';
-import {
   buildPaletteCommands,
-  filterPaletteCommands,
   resolveAdjacentPrNumber,
   stackDigitSlotNumber,
   resolvePrModalOptAction,
@@ -336,20 +195,12 @@ import { publishShortcutMonitorFire } from '../lib/shortcut-monitor-bus';
 import {
   resolveModalShortcutAction,
   pickConversationCommentFocusTarget,
-  stepConversationCommentFocus,
-  resolveAdjacentFileNav,
   isGithubCommandPaletteOpen,
   touchGithubCommandPaletteOpen,
   shouldIgnoreModalEscapeForGithubPalette,
   findGithubCommandPaletteDialog,
-  nextScrollTopByPage,
-  DIFF_OPT_ARROW_SHORTCUT,
-  optArrowScrollDeltaPx,
-  applyScrollerDelta,
-  toggleReviewFilter,
   shortcutKeyFromEvent,
   normalizeShortcutKey,
-  resolveActiveFileForCollapse,
   isEditableKeyboardTarget,
   isComposerKeyboardTarget,
   findComposerShortcutSurface,
@@ -359,32 +210,8 @@ import {
   isNestedEscapeLayerOpen,
   resolveModalEscapeOwner,
 } from '../lib/escape-layer';
-import {
-  focusContextThreadReply,
-  focusContextThreadReplyAfterPaint,
-  isContextThreadReplyFocused,
-  isContextThreadCommentActive,
-  PRP_CONTEXT_THREAD_TAB_LEAVE,
-  scrollChildToMaximizeInScroller,
-  scrollChildToRevealInScroller,
-} from '../lib/context-thread-dom';
-import {
-  listReviewThreadFocusUnits,
-  stepReviewThreadFocusUnit,
-  seedReviewThreadFocusUnit,
-  collectThreadReplyComments,
-} from '../lib/thread-reply-nav';
+import { PRP_CONTEXT_THREAD_TAB_LEAVE } from '../lib/context-thread-dom';
 import { resolveDiffDisplayFiles } from '../lib/single-file-mode';
-import {
-  buildConversationTimeline,
-  partitionTimelineWithThreadGap,
-  mergeTimelineEventsById,
-  labelChangeTimelineEvents,
-  assigneeChangeTimelineEvents,
-  reviewerChangeTimelineEvents,
-  milestoneChangeTimelineEvents,
-  makeLocalTimelineEvent,
-} from '../lib/conversation-timeline';
 import { resolveGithubTheme } from '../lib/theme';
 import {
   normalizeUiLanguagePref,
@@ -394,56 +221,24 @@ import { LocaleProvider } from '../lib/locale-context';
 import { formatMessage } from '../lib/i18n';
 import { buildStackStrip, buildStackPathModel } from '../lib/ui-polish';
 import {
-  filterSelectOptions,
   buildPeopleOptions,
-  buildLabelOptions,
   buildMilestoneOptions,
   buildBranchOptions,
-  buildUnifiedReviewerRows,
   isBotAccount,
   peoplePickerShouldSearchDirectory,
 } from '../lib/searchable-select';
-import {
-  canRestoreSessionView,
-  loadSessionView,
-  saveSessionView,
-} from '../lib/session-view';
 import {
   stripPendingReviewFromDetail,
   removeReviewCommentFromDetail,
   removeIssueCommentFromDetail,
   buildAssetRepoPath,
 } from '../lib/composer-attach';
-import {
-  normalizePage,
-  buildPositionFromComment,
-  findCommentIndexByPosition,
-  parsePosition,
-  parseGithubCommentHash,
-  resolveConversationAnchorForCommentId,
-  optimisticConversationAnchorForKind,
-  replaceLocationRoute,
-  clearLocationRoute,
-} from '../lib/uri-route';
-import {
-  replaceGithubPrLocation,
-  githubCommitsFromFilter,
-  githubSelectionFields,
-  commitFilterFromGithubRoute,
-  findFilePathByDiffKey,
-  githubDiffFileKey,
-} from '../lib/github-pr-route';
+import { optimisticConversationAnchorForKind, clearLocationRoute } from '../lib/uri-route';
 import { useModalStore } from '../store/modal-store';
 import { OptHintsOverlayClass } from '../components/common/ConversationKbFocus';
 import '../views/chrome/ShellLayout.css';
 import '../views/chrome/LoadingSkeleton.css';
-import {
-  ROW_HEIGHT,
-  COMMENT_ROW_HEIGHT,
-  averageRowHeight,
-  rowHeightFor,
-  rowOffsets,
-} from '@common/utils';
+import { ROW_HEIGHT } from '@common/utils';
 
 type NavigationFrameHandle = { cancel: () => void };
 
@@ -1608,6 +1403,12 @@ export function PrModalApp({
       let unresolved = 0;
       let resolved = 0;
       let pendingThreads = 0;
+      const pendingParents = new Set<string>();
+      for (const r of all) {
+        if (!r?.pending) continue;
+        const parent = r.inReplyToId ?? r.in_reply_to_id ?? null;
+        if (parent != null) pendingParents.add(String(parent));
+      }
       for (const c of roots) {
         if (!c) continue;
         const pending = Boolean(c.pending);
@@ -1616,18 +1417,8 @@ export function PrModalApp({
         // only when mode is pending/unresolved. For null mode all roots return.
         // Re-check pending like unresolved mode would: use pending flag on root
         // and any pending reply in the full list.
-        let isPending = pending;
-        if (!isPending && c.id != null) {
-          const rid = String(c.id);
-          for (const r of all) {
-            if (!r?.pending) continue;
-            const parent = r.inReplyToId ?? r.in_reply_to_id ?? null;
-            if (parent != null && String(parent) === rid) {
-              isPending = true;
-              break;
-            }
-          }
-        }
+        const isPending =
+          pending || (c.id != null && pendingParents.has(String(c.id)));
         if (isPending) pendingThreads += 1;
         if (c.resolved) resolved += 1;
         else if (!isPending) unresolved += 1;

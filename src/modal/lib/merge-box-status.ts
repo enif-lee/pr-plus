@@ -133,8 +133,11 @@ export function canUpdateBranch(detail: any): boolean {
   if (d.merged) return false;
   if (String(d.state || 'open').toLowerCase() !== 'open') return false;
 
-  const behindBy = Number(d.behindBy ?? d.behind_by);
-  if (Number.isFinite(behindBy)) return behindBy > 0;
+  const behindRaw = d.behindBy ?? d.behind_by;
+  if (behindRaw != null && behindRaw !== '') {
+    const behindBy = Number(behindRaw);
+    if (Number.isFinite(behindBy)) return behindBy > 0;
+  }
 
   const mss = String(d.mergeStateStatus || d.merge_state_status || '')
     .trim()
@@ -596,7 +599,7 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
     };
   }
 
-  const isOpen = String(d.state || 'open') === 'open';
+  const isOpen = String(d.state || 'open').trim().toLowerCase() === 'open';
   if (!isOpen) {
     return {
       kind: 'closed',

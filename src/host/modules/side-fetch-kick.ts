@@ -129,6 +129,17 @@
       };
     }
 
+    if (!alive()) {
+      return {
+        filesP: null,
+        commentsP: null,
+        reviewsP: null,
+        commitsP: null,
+        checksP: null,
+        developmentP: null,
+      };
+    }
+
     // Dedupe concurrent kicks for the same open gen (early kick + paintCoreNow)
     if (!current._sideKickStarted || current._sideKickGen !== gen) {
       current._sideKickStarted = new Set();

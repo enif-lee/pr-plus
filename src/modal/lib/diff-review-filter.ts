@@ -26,16 +26,6 @@ export const DEFAULT_DIFF_REVIEW_FILTER: DiffReviewFilterState = {
   authors: [],
 };
 
-/**
- * Unrestricted filter (show all statuses/authors, keep outdated).
- * Empty statuses ≡ all — used when jump/nav must force-widen, not product default.
- */
-export const UNRESTRICTED_DIFF_REVIEW_FILTER: DiffReviewFilterState = {
-  statuses: [],
-  hideOutdated: false,
-  authors: [],
-};
-
 export function createUnrestrictedDiffReviewFilter(): DiffReviewFilterState {
   return {
     statuses: [],
@@ -294,11 +284,27 @@ export function setDiffReviewHideOutdated(
   return { ...f, hideOutdated: Boolean(hide) };
 }
 
-function rootIsPending(root: any, comments: any[]): boolean {
+/** Ids of roots that have ≥1 pending reply (one O(M) pass per list). */
+function pendingReplyParentIds(comments: any[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of comments) {
+    if (!c || !c.pending) continue;
+    const parentId = c.inReplyToId ?? c.in_reply_to_id ?? null;
+    if (parentId != null) out.add(String(parentId));
+  }
+  return out;
+}
+
+function rootIsPending(
+  root: any,
+  comments: any[],
+  pendingParents?: Set<string> | null
+): boolean {
   if (!root) return false;
   if (root.pending) return true;
   const rootId = root.id != null ? String(root.id) : '';
   if (!rootId) return false;
+  if (pendingParents) return pendingParents.has(rootId);
   for (const c of comments) {
     if (!c || !c.pending) continue;
     const parentId = c.inReplyToId ?? c.in_reply_to_id ?? null;
@@ -379,9 +385,10 @@ export function listReviewAuthorsFromComments(
  */
 export function rootReviewStatus(
   root: any,
-  comments: any[]
+  comments: any[],
+  pendingParents?: Set<string> | null
 ): DiffReviewStatus {
-  if (rootIsPending(root, comments)) return 'pending';
+  if (rootIsPending(root, comments, pendingParents)) return 'pending';
   if (root?.resolved) return 'resolved';
   return 'unresolved';
 }
@@ -399,6 +406,7 @@ export function rootMatchesDiffReviewFilter(
     authorSet?: Set<string> | null;
     effectiveStatuses?: DiffReviewStatus[] | null;
     statusUnrestricted?: boolean;
+    pendingParents?: Set<string> | null;
   } | null
 ): boolean {
   if (!root) return false;
@@ -416,7 +424,7 @@ export function rootMatchesDiffReviewFilter(
   const statusUnrestricted =
     precomputed?.statusUnrestricted ?? isStatusFilterUnrestricted(f, opts);
   if (!statusUnrestricted) {
-    const st = rootReviewStatus(root, comments);
+    const st = rootReviewStatus(root, comments, precomputed?.pendingParents);
     const effective =
       precomputed?.effectiveStatuses ?? effectiveDiffReviewStatuses(f, opts);
     if (!effective.includes(st)) return false;
@@ -458,11 +466,12 @@ export function filterReviewRootsForDiffNav(
     authorSet,
     effectiveStatuses,
     statusUnrestricted,
+    pendingParents: statusUnrestricted ? null : pendingReplyParentIds(list),
   };
   return list.filter((c) => {
     if (!isThreadRoot(c, byId)) return false;
     const path = c.path || '';
-    if (pathSet && path && !pathSet.has(path)) return false;
+    if (pathSet && (!path || !pathSet.has(path))) return false;
     return rootMatchesDiffReviewFilter(c, list, f, opts, pre);
   });
 }

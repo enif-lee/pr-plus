@@ -911,6 +911,7 @@ export function DiffToolbar(props: any) {
             onSubmit={async (kind, body) => {
               const ok = await onLeaveReviewAction?.(kind, { body });
               if (ok !== false) setFinishOpen(false);
+              return ok !== false;
             }}
           />
         </div>

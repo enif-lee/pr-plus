@@ -186,30 +186,6 @@ export function stickyFileHeaderForScroll(
 }
 
 /**
- * Whether the sticky clone should be painted (natural header at/above scrollport top).
- * @param {object|null} header file-header row
- * @param {number[]|null} offsets
- * @param {number} scrollTop
- * @param {number} [rowHeight=22]
- */
-export function shouldShowStickyFileHeader(
-  header: any,
-  offsets: any,
-  scrollTop: any,
-  rowHeight = 22,
-  virtualRows: any = null
-) {
-  const layout = resolveStickyFileHeaderLayout(
-    virtualRows,
-    offsets,
-    scrollTop,
-    rowHeight,
-    header
-  );
-  return Boolean(layout?.show);
-}
-
-/**
  * Array index of a file-header row in virtualRows (prefer identity, then path).
  * Prefer this over row.rowIndex — those can skip when intermediate rows are omitted.
  */

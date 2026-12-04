@@ -11,7 +11,6 @@ import {
   rowHeightFor,
   averageRowHeight,
 } from '../src/modal/components/common/utils';
-import { createInitialModalState } from '../src/modal/lib/modal-state';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -58,10 +57,6 @@ describe('ROW_HEIGHT SoT (GitHub-like density)', () => {
   test('averageRowHeight empty list uses ROW_HEIGHT', () => {
     expect(averageRowHeight([])).toBe(ROW_HEIGHT);
     expect(averageRowHeight(null as any)).toBe(ROW_HEIGHT);
-  });
-
-  test('modal-state initial rowHeight matches ROW_HEIGHT', () => {
-    expect(createInitialModalState().rowHeight).toBe(ROW_HEIGHT);
   });
 });
 

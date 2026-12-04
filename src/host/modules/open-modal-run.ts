@@ -377,6 +377,7 @@
         current.owner === owner &&
         current.repo === repo &&
         Number(current.number) === Number(number);
+      if (!openStill()) return;
       const prog = beginFetchProgress(gen, openStill);
       const uw = prog.weights;
       const corePhase = fromCache ? 'revalidate' : 'core';
@@ -776,6 +777,11 @@
         await idbHydrateP;
       } catch {
         /* ignore */
+      }
+      if (!openStill()) {
+        // coreP rejects (AbortError) on gen change and is awaited only below.
+        coreP.catch(() => {});
+        return;
       }
       // Snapshot cache at kickoff so match does not race with partial paints.
       const threadsCacheSnap = cached || current.detail || null;
@@ -1439,7 +1445,12 @@
                 );
                 if (
                   settleGen === detailFetchGen &&
+                  metaGenAtStart === metaRefreshGen &&
                   current.open &&
+                  String(current.owner || '').toLowerCase() ===
+                    String(owner || '').toLowerCase() &&
+                  String(current.repo || '').toLowerCase() ===
+                    String(repo || '').toLowerCase() &&
                   Number(current.number) === Number(number) &&
                   again?.milestone
                 ) {

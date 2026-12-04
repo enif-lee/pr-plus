@@ -45,13 +45,6 @@ export function parseLinkLastPage(linkHeader: any) {
 }
 
 /**
- * Whether Link header indicates more pages.
- */
-export function linkHasMore(linkHeader: any) {
-  return parseLinkNextPage(linkHeader) != null;
-}
-
-/**
  * Build list URL for issue or pull review comments.
  * @param {'issue'|'review'} kind
  * @param {string} owner
@@ -218,46 +211,4 @@ export function buildCommentsPageMeta(items: any, opts: any = {}) {
     maxId,
     loadedCount: list.length,
   };
-}
-
-/**
- * Merge page meta after appending a page into an accumulated list.
- */
-export function advanceCommentsMeta(prevMeta: any, pageMeta: any, totalLoaded: any) {
-  const prev = prevMeta || {};
-  const page = pageMeta || {};
-  return {
-    page: page.page ?? prev.page ?? 1,
-    perPage: page.perPage ?? prev.perPage ?? DEFAULT_COMMENT_PAGE_SIZE,
-    hasMore: Boolean(page.hasMore),
-    nextPage: page.hasMore ? page.nextPage : null,
-    order: page.order || prev.order || 'asc',
-    since: prev.since || null,
-    oldestCreatedAt: minIso(prev.oldestCreatedAt, page.oldestCreatedAt),
-    newestCreatedAt: maxIso(prev.newestCreatedAt, page.newestCreatedAt),
-    maxId:
-      page.maxId != null && (prev.maxId == null || page.maxId > prev.maxId)
-        ? page.maxId
-        : prev.maxId ?? page.maxId ?? null,
-    loadedCount: Number.isFinite(totalLoaded) ? totalLoaded : page.loadedCount || 0,
-  };
-}
-
-function minIso(a: any, b: any) {
-  if (!a) return b || null;
-  if (!b) return a;
-  return a < b ? a : b;
-}
-function maxIso(a: any, b: any) {
-  if (!a) return b || null;
-  if (!b) return a;
-  return a > b ? a : b;
-}
-
-/**
- * Cursor for since-based incremental refresh (use newest createdAt, or now).
- */
-export function sinceCursorFromMeta(meta: any) {
-  if (meta?.newestCreatedAt) return meta.newestCreatedAt;
-  return null;
 }

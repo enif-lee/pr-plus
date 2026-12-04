@@ -220,6 +220,52 @@ function MarkdownViewImpl({
     return out.length ? out : [{ type: 'md', content: raw }];
   }, [raw]);
 
+  // Parse + sanitize + link/media rewrite once per source/ctx — not on every
+  // parent re-render (callers rebuild `linkCtx` objects each render).
+  const ctxOwner = linkCtx?.owner;
+  const ctxRepo = linkCtx?.repo;
+  const ctxRef = linkCtx?.ref;
+  const ctxFilePath = linkCtx?.filePath;
+  const ctxWebOrigin = linkCtx?.webOrigin;
+  // Callers pass a fresh `[]` when a repo has none; normalize so the memo holds.
+  const ctxMagicLinks = linkCtx?.magicLinks?.length ? linkCtx.magicLinks : undefined;
+  const segmentHtml = useMemo(() => {
+    const ctx = {
+      owner: ctxOwner,
+      repo: ctxRepo,
+      ref: ctxRef,
+      filePath: ctxFilePath,
+      webOrigin: ctxWebOrigin,
+      magicLinks: ctxMagicLinks,
+    };
+    return segments.map((seg) => {
+      if (seg.type === 'mermaid' || seg.type === 'suggestion') return '';
+      // Expand :shortcode: for preview + feed (GitHub-style)
+      const mdSource =
+        typeof expandEmojiShortcodes === 'function'
+          ? expandEmojiShortcodes(seg.content || '')
+          : seg.content || '';
+      let html = renderMdHtml(mdSource, ctx);
+      if (typeof rewriteMarkdownMediaHtml === 'function') {
+        html = rewriteMarkdownMediaHtml(html, ctx);
+      }
+      if (typeof stampMarkdownAlignAttrs === 'function') {
+        html = stampMarkdownAlignAttrs(html);
+      }
+      return html;
+    });
+    // hljsEpoch invalidates after lazy language load so fences re-highlight
+  }, [
+    segments,
+    hljsEpoch,
+    ctxOwner,
+    ctxRepo,
+    ctxRef,
+    ctxFilePath,
+    ctxWebOrigin,
+    ctxMagicLinks,
+  ]);
+
   const q = String(searchQuery || '').trim();
 
   return (
@@ -244,20 +290,7 @@ function MarkdownViewImpl({
             />
           );
         }
-        // hljsEpoch invalidates after lazy language load so fences re-highlight
-        void hljsEpoch;
-        // Expand :shortcode: for preview + feed (GitHub-style)
-        const mdSource =
-          typeof expandEmojiShortcodes === 'function'
-            ? expandEmojiShortcodes(seg.content || '')
-            : seg.content || '';
-        let html = renderMdHtml(mdSource, linkCtx);
-        if (typeof rewriteMarkdownMediaHtml === 'function') {
-          html = rewriteMarkdownMediaHtml(html, linkCtx);
-        }
-        if (typeof stampMarkdownAlignAttrs === 'function') {
-          html = stampMarkdownAlignAttrs(html);
-        }
+        let html = segmentHtml[i] || '';
         if (q && typeof markSearchInHtml === 'function') {
           html = markSearchInHtml(html, q, {
             currentStart: searchCurrentStart,

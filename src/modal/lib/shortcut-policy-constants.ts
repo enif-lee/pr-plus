@@ -199,29 +199,6 @@ export const FILE_FOLD_SHORTCUT = {
 } as const;
 
 /**
- * ArrowLeft / ArrowRight — directed fold for Diff file or focused thread.
- * Collapse (←) / expand (→). Not active in editable fields.
- */
-export const ARROW_FOLD_SHORTCUT = {
-  collapse: {
-    key: 'arrowleft',
-    code: 'ArrowLeft',
-    action: 'collapseFold' as const,
-    chord: '←',
-    labelMac: '←',
-    labelWin: '←',
-  },
-  expand: {
-    key: 'arrowright',
-    code: 'ArrowRight',
-    action: 'expandFold' as const,
-    chord: '→',
-    labelMac: '→',
-    labelWin: '→',
-  },
-} as const;
-
-/**
  * Resolve directed fold target for ArrowLeft/Right.
  * - Diff + thread focused (no **code-body** line selection) → thread
  * - Diff otherwise → file
@@ -400,9 +377,6 @@ export const CONTEXT_THREAD_SHORTCUT = {
     ctrl: true,
   },
 } as const;
-
-/** @deprecated use CONTEXT_THREAD_SHORTCUT */
-export const FOCUSED_THREAD_SHORTCUT = CONTEXT_THREAD_SHORTCUT;
 
 /**
  * Composer-focused context chords — active while a markdown composer

@@ -353,18 +353,31 @@ export function disableUntilMsFrom429(
   headers: HeaderSource,
   nowMs = Date.now()
 ): number {
+  const remaining = toNullableInt(headerGet(headers, 'x-ratelimit-remaining'));
   const resetSec = toNullableInt(headerGet(headers, 'x-ratelimit-reset'));
-  if (resetSec != null && resetSec > 0) {
-    return Math.max(nowMs, resetSec * 1000);
-  }
   const retry = headerGet(headers, 'retry-after');
+  let retryUntilMs: number | null = null;
   if (retry) {
     const asNum = Number(retry);
     if (Number.isFinite(asNum) && asNum >= 0) {
-      return nowMs + Math.floor(asNum) * 1000;
+      retryUntilMs = nowMs + Math.floor(asNum) * 1000;
+    } else {
+      const asDate = Date.parse(retry);
+      if (Number.isFinite(asDate)) retryUntilMs = Math.max(nowMs, asDate);
     }
-    const asDate = Date.parse(retry);
-    if (Number.isFinite(asDate)) return Math.max(nowMs, asDate);
+  }
+  // Secondary rate limit (remaining > 0) or past reset: prefer retry-after when present.
+  if (retryUntilMs != null && (remaining == null || remaining > 0)) {
+    return retryUntilMs;
+  }
+  if (resetSec != null && resetSec > 0) {
+    const resetMs = resetSec * 1000;
+    if (resetMs > nowMs) return resetMs;
+    if (retryUntilMs != null) return retryUntilMs;
+    return nowMs;
+  }
+  if (retryUntilMs != null) {
+    return retryUntilMs;
   }
   // Fallback: 60s cool-down if no headers
   return nowMs + 60_000;
@@ -497,13 +510,24 @@ export function hasAnyRateLimitSnapshot(
   state: RateLimitState | null | undefined
 ): boolean {
   const s = normalizeRateLimitState(state);
-  return RATE_LIMIT_RESOURCES.some((r) => {
-    const snap = s.snapshots[r];
-    return (
-      snap != null &&
-      (snap.limit != null || snap.remaining != null || snap.reset != null)
+  const bucketHasSnap = (bucket: RateLimitHostBucket | null | undefined) =>
+    Boolean(
+      bucket &&
+        RATE_LIMIT_RESOURCES.some((r) => {
+          const snap = bucket.snapshots?.[r];
+          return (
+            snap != null &&
+            (snap.limit != null || snap.remaining != null || snap.reset != null)
+          );
+        })
     );
-  });
+  if (bucketHasSnap(s)) return true;
+  if (s.byHost && typeof s.byHost === 'object') {
+    for (const bucket of Object.values(s.byHost)) {
+      if (bucketHasSnap(bucket)) return true;
+    }
+  }
+  return false;
 }
 
 /** Apply 429: snapshot + disable resource until reset. */
@@ -586,29 +610,16 @@ export function rateLimitBarPercent(
   if (!snapshot) return 0;
   const limit = Number(snapshot.limit);
   if (!Number.isFinite(limit) || limit <= 0) return 0;
-  const remaining = Number(snapshot.remaining);
+  const remaining =
+    snapshot.remaining != null ? Number(snapshot.remaining) : NaN;
   if (!Number.isFinite(remaining)) {
-    const used = Number(snapshot.used);
+    const used = snapshot.used != null ? Number(snapshot.used) : NaN;
     if (Number.isFinite(used)) {
       return Math.max(0, Math.min(100, Math.round(((limit - used) / limit) * 100)));
     }
     return 0;
   }
   return Math.max(0, Math.min(100, Math.round((remaining / limit) * 100)));
-}
-
-export function formatRateLimitReset(
-  snapshot: RateLimitSnapshot | null | undefined,
-  nowMs = Date.now()
-): string {
-  if (!snapshot?.reset) return '—';
-  const ms = snapshot.reset * 1000;
-  if (ms <= nowMs) return 'now';
-  try {
-    return new Date(ms).toLocaleTimeString();
-  } catch {
-    return String(snapshot.reset);
-  }
 }
 
 /**

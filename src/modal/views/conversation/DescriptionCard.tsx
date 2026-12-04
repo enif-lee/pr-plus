@@ -78,6 +78,7 @@ export function DescriptionCard({
           actionBusy={actionBusy}
           onSave={onSaveBody}
           onCancel={onCancelEditBody}
+          draftKey={`body:${detail.owner}/${detail.repo}#${detail.number}`}
           onRegisterSave={onRegisterEditorSave}
           onUploadFile={onUploadFile}
           linkCtx={linkCtx}

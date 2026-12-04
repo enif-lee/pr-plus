@@ -94,14 +94,6 @@ export function virtualRangeCoversViewport(
 }
 
 /**
- * Whether an absolute row index is within the visible window (inclusive).
- */
-export function isIndexVisible(index: any, range: any) {
-  if (!range || range.end < range.start) return false;
-  return index >= range.start && index <= range.end;
-}
-
-/**
  * Keep the same content under the viewport top when prefix offsets change
  * (measure feedback, expand/collapse). Finds the row at `scrollTop` in
  * `prevOffsets` and maps that in-row offset onto `nextOffsets`.

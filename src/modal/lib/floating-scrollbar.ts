@@ -90,6 +90,3 @@ export function scrollTopFromThumbDrag(
   const top = Math.max(0, Math.min(maxTop, y - (th || MIN_THUMB) / 2));
   return Math.round((top / maxTop) * maxScroll);
 }
-
-/** Alias for horizontal clarity */
-export const scrollPosFromThumbDrag = scrollTopFromThumbDrag;

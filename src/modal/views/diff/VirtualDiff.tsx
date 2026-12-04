@@ -16,7 +16,6 @@ import {
   rowOffsets,
   diffRowMeasureKey,
   highlightCode,
-  escapeHtml,
   clearHighlightCodeCache,
 } from '@common/utils';
 import { useModalStore } from '../../store/modal-store';
@@ -31,22 +30,10 @@ import {
   virtualRangeCoversViewport,
 } from '@lib/virtual-range';
 import {
-  isSelectableDiffRow,
-  rowSelectionVisualKey,
-  selectionActiveSide,
-} from '@lib/line-selection';
-import { isPathViewed } from '@lib/review-threads';
-import { FILE_FOLD_SHORTCUT } from '@lib/shortcut-policy';
-import {
   stickyFileHeaderForScroll,
   resolveStickyFileHeaderLayout,
   rowTopY,
 } from '@lib/diff-rows';
-import {
-  markSearchInText,
-  markSearchInHtml,
-  resolveActiveMarkStart,
-} from '@lib/search-index';
 import {
   diffLineExpandKey,
   isDiffLineExpandable,
@@ -55,13 +42,10 @@ import {
   capExpandedLineHeight,
 } from '@lib/line-expand';
 import { syncSelectionFloatLayer } from '@lib/selection-float-layer';
-import { IconDisclosure } from '@common/icons';
 import { FloatingScrollbar } from '../../components/common/FloatingScrollbar';
 import { ImageViewer } from '@common/ImageViewer';
 import { MarkdownViewer } from '@common/MarkdownViewer';
 import { InlineThread } from './InlineThread';
-import { SelectionCommentBar } from './SelectionCommentBar';
-import { HunkExpandControls } from './HunkExpandControls';
 import './CodeCell.css';
 import './DiffActiveRow.css';
 import './DiffLayout.css';
@@ -74,10 +58,7 @@ import './MultiFileReviewGroup.css';
 import './unified-line-numbers.css';
 
 import {
-  fileHeaderTone,
   FileHeaderRow,
-  renderSearchableHtml,
-  DiffCodeLineBody,
   DiffCodeLine,
   DiffVirtualRowShell,
   DiffFileFocusOutline,
@@ -134,6 +115,21 @@ const DiffCommentRowFrame = memo(function DiffCommentRowFrame({
     </div>
   );
 });
+
+/** Unique React keys for a rendered slice of Diff virtual rows. */
+function diffRowReactKeys(rows: any[], expandedKeys: Set<string> | null | undefined): string[] {
+  const seen = new Set<string>();
+  return rows.map((row: any) => {
+    let key: string | null = null;
+    if (row?.kind === 'inline-comment' && row.commentId != null) key = `c:${row.commentId}`;
+    else if (row?.kind === 'file-header' && (row.filePath || row.path)) key = `h:${row.filePath || row.path}`;
+    else if (row?.kind === 'diff-image' && (row.filePath || row.path)) key = `img:${row.filePath || row.path}`;
+    else if (row?.kind === 'diff-line') key = diffRowMeasureKey(row, { expandedKeys });
+    if (!key || seen.has(key)) key = `r:${row?.rowIndex}`;
+    seen.add(key);
+    return key;
+  });
+}
 
 function VirtualDiffImpl(props: any) {
   const {
@@ -874,6 +870,10 @@ function VirtualDiffImpl(props: any) {
     range.end >= range.start && Array.isArray(virtualRows)
       ? virtualRows.slice(range.start, range.end + 1)
       : [];
+  // React keys by row identity for stateful rows (threads, file headers,
+  // images, expanded lines) so expanding a hunk or a new thread above does not
+  // remount / re-assign their local state. Plain code rows keep rowIndex.
+  const sliceKeys = diffRowReactKeys(slice, expandedLineKeys);
 
   // Keep sticky header row fields in sync when virtualRows rebuild (collapse/viewed)
   useLayoutEffect(() => {
@@ -1002,7 +1002,8 @@ function VirtualDiffImpl(props: any) {
           className="prp-vlist__window"
           style={{ transform: `translate3d(0, ${range.offsetY}px, 0)` }}
         >
-          {slice.map((row: any) => {
+          {slice.map((row: any, sliceIdx: number) => {
+            const rowKey = sliceKeys[sliceIdx];
             const isSearchMatch =
               qActive && matchRowSet && matchRowSet.has(Number(row.rowIndex));
             const isActiveHit =
@@ -1134,7 +1135,7 @@ function VirtualDiffImpl(props: any) {
               );
               return (
                 <DiffVirtualRowShell
-                  key={row.rowIndex}
+                  key={rowKey}
                   measureKey={measureKey}
                   estimatedHeight={estH}
                   onHeight={reportMeasuredHeight}
@@ -1158,7 +1159,7 @@ function VirtualDiffImpl(props: any) {
                 !stickyOwnsFile;
               return (
                 <FileHeaderRow
-                  key={row.rowIndex}
+                  key={rowKey}
                   row={row}
                   viewedPaths={viewedPaths}
                   onToggleViewed={onToggleViewed}
@@ -1187,7 +1188,7 @@ function VirtualDiffImpl(props: any) {
                 status !== 'deleted';
               return (
                 <DiffVirtualRowShell
-                  key={row.rowIndex}
+                  key={rowKey}
                   measureKey={measureKey}
                   estimatedHeight={estH}
                   onHeight={reportMeasuredHeight}
@@ -1268,7 +1269,7 @@ function VirtualDiffImpl(props: any) {
             if (row.kind === 'diff-meta') {
               return (
                 <div
-                  key={row.rowIndex}
+                  key={rowKey}
                   className={`prp-vline prp-vline--meta${searchRowClass}`}
                   style={{ height: ROW_HEIGHT }}
                   data-row-index={row.rowIndex}
@@ -1330,7 +1331,7 @@ function VirtualDiffImpl(props: any) {
             if (lineExpanded && measureKey) {
               return (
                 <DiffVirtualRowShell
-                  key={row.rowIndex}
+                  key={rowKey}
                   measureKey={measureKey}
                   estimatedHeight={codeRowH}
                   onHeight={reportMeasuredHeight}
@@ -1340,7 +1341,7 @@ function VirtualDiffImpl(props: any) {
               );
             }
             return (
-              <React.Fragment key={row.rowIndex}>{codeLine}</React.Fragment>
+              <React.Fragment key={rowKey}>{codeLine}</React.Fragment>
             );
           })}
         </div>

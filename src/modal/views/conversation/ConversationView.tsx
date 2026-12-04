@@ -4,12 +4,10 @@
  * Domain tsc typechecks this file. Size exception: undivided React root.
  */
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState, memo, useCallback } from 'react';
-import { Button } from '@common/Button';
 import { Badge } from '@common/Badge';
 import { Card } from '@common/Card';
 import { AsideSection } from '@common/AsideSection';
 import { CommentsSummary } from './CommentsSummary';
-import { MarkdownComposer } from '@common/MarkdownComposer';
 import { MarkdownView } from '@common/MarkdownView';
 import { TipPopover } from '@common/TipPopover';
 import { UserLink } from '@common/UserLink';
@@ -20,35 +18,15 @@ import { CommentReactions } from '@common/CommentReactions';
 import {
   IconChevronLeft,
   IconChevronRight,
-  IconCopy,
   IconDisclosure,
-  IconEye,
-  IconEyeClosed,
   IconFileDiff,
-  IconLink,
   IconLinkExternal,
-  IconPencil,
-  IconQuote,
   IconSync,
-  IconTrash,
 } from '@common/icons';
 import {
-  copyTextToClipboard,
-  stampCommentCopyResult,
-} from '@lib/copy-to-clipboard';
-import {
-  buildCommentShareUrl,
-  buildPositionFromComment,
-  commentBodyForCopy,
-} from '@lib/uri-route';
-import {
   DEFAULT_HIDE_REASON,
-  focusMainConversationComposer,
   hideReasonLabel,
-  insertQuoteIntoDraft,
   isCommentMinimized,
-  quoteReplyMarkdown,
-  stampQuoteReplyResult,
   viewerCanMinimizeComment,
 } from '@lib/comment-quote-hide';
 import {
@@ -84,7 +62,7 @@ import {
   type TimelineTipId,
 } from '@lib/conversation-timeline';
 import { snippetForComment } from '@lib/diff-snippet';
-import { buildMergeBoxStatus, type MergeMethod } from '@lib/merge-box-status';
+import { buildMergeBoxStatus } from '@lib/merge-box-status';
 import { BodyEditor } from '../composers/BodyEditor';
 import { MetaList } from './MetaList';
 import { AsideCommitsTimeline } from './AsideCommitsTimeline';
@@ -95,7 +73,6 @@ import {
 } from '@lib/aside-lists';
 import { AsideFilesTree } from './AsideFilesTree';
 import { ChecksPanel, hasChecksData } from './ChecksPanel';
-import { MergeBoxChecks } from './MergeBoxChecks';
 import { LoadingSkeleton } from '../chrome/LoadingSkeleton';
 import { VirtualConversationList } from './VirtualConversationList';
 import { InlineThread } from '../diff/InlineThread';
@@ -107,7 +84,6 @@ import {
 import { resolveDevelopmentMainOpen } from '@lib/command-palette';
 import { canSubmitReviewVerdict } from '@lib/pr-edit-api';
 import { ShortcutHint } from '@common/ShortcutHint';
-import { CommentActionIconBtn } from '@common/CommentActionIconBtn';
 import { useModalStore } from '../../store/modal-store';
 import { useSearchGroup } from '../../store/data-groups';
 import { useDomainDetail } from '../../app/domain-detail-context';
@@ -131,13 +107,12 @@ import {
   ConversationKbEnterExpand,
   ConversationKbFocusHost,
   ConversationKbFocusScroller,
-  useIsConversationKbFocused,
 } from '@common/ConversationKbFocus';
 
 function ConversationViewImpl(props: any) {
   const t = useT();
-  // Leaf: composer text — typing must not re-render PrModalApp.
-  const storeCommentText = useModalStore((s) => s.commentText);
+  // Composer text is subscribed in the ComposerCard leaf — typing must not
+  // re-render PrModalApp or this whole timeline.
   const storeSetCommentText = useModalStore((s) => s.setCommentText);
   const searchGroup = useSearchGroup();
   /** Local expand of still-minimized comments (Show comment without unhide). */
@@ -282,8 +257,8 @@ function ConversationViewImpl(props: any) {
     Boolean(detail?.viewerPendingReview?.id) ||
     domainPendingCount > 0;
 
-  const commentText =
-    commentTextProp !== undefined ? commentTextProp : storeCommentText;
+  /** undefined → ComposerCard reads the store leaf. */
+  const commentText: string | undefined = commentTextProp;
   const setCommentText = setCommentTextProp || storeSetCommentText;
 
   const embedScrollChain = isEmbedPresentation(presentation);
@@ -796,6 +771,7 @@ function ConversationViewImpl(props: any) {
           actionBusy={actionBusy}
           onSave={(body: string) => onSaveEditComment?.(kind, item.id, body)}
           onCancel={onCancelEditComment}
+          draftKey={`${kind}:${item.id}`}
           onRegisterSave={onRegisterEditorSave}
           onUploadFile={onUploadFile}
           linkCtx={linkCtx}
@@ -2395,6 +2371,9 @@ function ConversationViewImpl(props: any) {
           <LoadingSkeleton variant="conversation" />
         ) : (
           <VirtualConversationList
+            // New PR (stack hop / switch) starts at the top with fresh row
+            // heights; the same PR keeps scroll across layout switches.
+            key={`${detail.owner || ''}/${detail.repo || ''}#${detail.number || ''}`}
             paged={paged}
             reviewThreadsMeta={reviewThreadsMeta}
             canLoadMore={typeof onLoadMoreReviewThreads === 'function'}

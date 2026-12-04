@@ -559,20 +559,5 @@ export const REACTION_GROUPS_GQL = `
   }
 `.trim();
 
-/** Hover / on-demand: include up to N reactor logins per group. */
-export const REACTION_GROUPS_WITH_REACTORS_GQL = `
-  reactionGroups {
-    content
-    viewerHasReacted
-    reactors(first: 5) {
-      totalCount
-      nodes {
-        ... on User { login }
-        ... on Bot { login }
-      }
-    }
-  }
-`.trim();
-
 /** Default reactor list cap for tooltips (query-level first:N). */
 export const REACTION_REACTORS_FIRST = 5;

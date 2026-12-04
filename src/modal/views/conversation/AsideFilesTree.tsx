@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { buildNestedFileTree, flattenVisibleTree } from '@lib/file-tree';
+import { buildNestedFileTree, collectDirPaths, flattenVisibleTree } from '@lib/file-tree';
 import {
   filterFilesByQuery,
   takeVisibleTreeNodes,
@@ -35,12 +35,20 @@ export function AsideFilesTree({
     [filteredFiles]
   );
 
+  /** Folders the user opened/closed by hand: kept across file pages, refresh and filter typing. */
+  const userToggledRef = useRef(new Map<string, boolean>());
   useEffect(() => {
-    const dirs = new Set();
-    for (const n of tree) {
-      if (n.type === 'dir') dirs.add(n.path);
-    }
-    setExpandedDirs(dirs);
+    setExpandedDirs((prev) => {
+      const next = new Set(prev);
+      for (const n of tree) {
+        if (n.type === 'dir' && !userToggledRef.current.has(n.path)) next.add(n.path);
+      }
+      for (const [p, open] of userToggledRef.current) {
+        if (open) next.add(p);
+        else next.delete(p);
+      }
+      return next;
+    });
   }, [tree]);
 
   // Typing with incomplete server data → load remaining pages.
@@ -52,9 +60,11 @@ export function AsideFilesTree({
     void onEnsureAll();
   }, [query, mayHaveMore, onEnsureAll]);
 
+  // While filtering, show every match (folders the user collapsed included).
+  const filtering = Boolean(query.trim());
   const visible = useMemo(
-    () => flattenVisibleTree(tree, expandedDirs),
-    [tree, expandedDirs]
+    () => flattenVisibleTree(tree, filtering ? collectDirPaths(tree) : expandedDirs),
+    [tree, expandedDirs, filtering]
   );
   const cap = showAll || query.trim() ? 10000 : DEFAULT_CAP;
   const { nodes, truncated, total } = useMemo(
@@ -115,6 +125,7 @@ export function AsideFilesTree({
                         const n = new Set(prev);
                         if (n.has(node.path)) n.delete(node.path);
                         else n.add(node.path);
+                        userToggledRef.current.set(node.path, n.has(node.path));
                         return n;
                       })
                     }

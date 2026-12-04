@@ -231,7 +231,7 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
     let lastHunkRow = null;
     const fileLines = fileLinesByPath.get(path) || null;
     const expandedRanges = expandedByPath.get(path) || [];
-    const lines = patch.split('\n');
+    const lines = patch.replace(/\n$/, '').split('\n');
 
     /**
      * Buffer consecutive del/add runs, then pair them (GitHub-style).
@@ -404,28 +404,37 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
     };
 
     /**
-     * Emit already-expanded context lines in a gap; return remaining unexpanded
-     * meta for the @@ hunk control (no separate expand row).
+     * Collect already-expanded context lines in a gap, split into lines before
+     * vs after the remaining uncovered range so bottom-expanded (fromEnd) lines
+     * render after the @@ bar in strictly monotonic line order.
      */
-    const materializeGap = (gapStartNew: any, gapEndNew: any, gapStartOld: any) => {
+    const planGap = (gapStartNew: any, gapEndNew: any, gapStartOld: any) => {
       if (
         !Number.isFinite(gapStartNew) ||
         !Number.isFinite(gapEndNew) ||
         gapEndNew < gapStartNew
       ) {
-        return null;
+        return {
+          beforeLines: [] as Array<{ o: number; n: number; code: string }>,
+          afterLines: [] as Array<{ o: number; n: number; code: string }>,
+          gap: null as any,
+        };
       }
-      let firstUncovered = null;
-      let lastUncovered = null;
+      const beforeLines: Array<{ o: number; n: number; code: string }> = [];
+      const afterLines: Array<{ o: number; n: number; code: string }> = [];
+      let firstUncovered: number | null = null;
+      let lastUncovered: number | null = null;
+      let uncoveredCount = 0;
       let cursor = gapStartNew;
       while (cursor <= gapEndNew) {
         const cover = coveringRange(expandedRanges, cursor);
         if (cover && fileLines) {
           const end = Math.min(cover.end, gapEndNew);
+          const target = firstUncovered == null ? beforeLines : afterLines;
           for (let n = cursor; n <= end; n++) {
             const o = gapStartOld + (n - gapStartNew);
             const code = fileLines[n - 1] ?? '';
-            pushDiffLine('context', ` ${code}`, o, n);
+            target.push({ o, n, code });
           }
           cursor = end + 1;
           continue;
@@ -440,29 +449,45 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
         }
         if (firstUncovered == null) firstUncovered = cursor;
         lastUncovered = end;
+        uncoveredCount += end - cursor + 1;
         cursor = end + 1;
       }
-      if (firstUncovered == null || lastUncovered == null) return null;
-      const count = lastUncovered - firstUncovered + 1;
+      if (firstUncovered == null || lastUncovered == null || uncoveredCount <= 0) {
+        return { beforeLines, afterLines, gap: null };
+      }
       const oldStart = gapStartOld + (firstUncovered - gapStartNew);
       return {
-        gapStartNew: firstUncovered,
-        gapEndNew: lastUncovered,
-        gapStartOld: oldStart,
-        gapEndOld: oldStart + count - 1,
-        hiddenCount: count,
-        expandChunk,
-        hasFileText: Boolean(fileLines),
+        beforeLines,
+        afterLines,
+        gap: {
+          gapStartNew: firstUncovered,
+          gapEndNew: lastUncovered,
+          gapStartOld: oldStart,
+          gapEndOld: oldStart + (lastUncovered - firstUncovered),
+          hiddenCount: uncoveredCount,
+          expandChunk,
+          hasFileText: Boolean(fileLines),
+        },
       };
+    };
+
+    const emitExpandedLines = (
+      items: Array<{ o: number; n: number; code: string }>
+    ) => {
+      for (const item of items) {
+        pushDiffLine('context', ` ${item.code}`, item.o, item.n);
+      }
     };
 
     for (const line of lines) {
       let lineType = 'context';
       let expandAbove = null;
+      let afterHunkLines: Array<{ o: number; n: number; code: string }> = [];
       /** True for @@ -N,M +N,M @@ (identical range both sides) */
       let hideHunkHeader = false;
-      if (line.startsWith('+++') || line.startsWith('---')) lineType = 'meta';
-      else if (line.startsWith('@@')) {
+      if (!seenHunk && (line.startsWith('+++') || line.startsWith('---'))) {
+        lineType = 'meta';
+      } else if (line.startsWith('@@')) {
         lineType = 'hunk';
         // Capture counts so we can hide @@ when both sides match (e.g. -7,11 +7,11)
         const m = line.match(/@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
@@ -475,7 +500,10 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
             // Leading omitted context (before first hunk) → controls on this @@
             if (nextNew > 1) {
               const leadOldStart = nextOld > 1 ? 1 : nextOld;
-              expandAbove = materializeGap(1, nextNew - 1, leadOldStart);
+              const planned = planGap(1, nextNew - 1, leadOldStart);
+              emitExpandedLines(planned.beforeLines);
+              expandAbove = planned.gap;
+              afterHunkLines = planned.afterLines;
             }
             seenHunk = true;
           } else if (newLine > 0 && nextNew > newLine) {
@@ -483,8 +511,11 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
             // GitHub-style ▼ | Expand all | ▲ (both directions + full gap).
             // Do not dual-mount the same gap on prev.expandBelow (avoids
             // duplicate Expand all / stacked control groups).
-            const middleGap = materializeGap(newLine, nextNew - 1, oldLine);
-            expandAbove = middleGap;
+            flushChangeGroup();
+            const planned = planGap(newLine, nextNew - 1, oldLine);
+            emitExpandedLines(planned.beforeLines);
+            expandAbove = planned.gap;
+            afterHunkLines = planned.afterLines;
           }
           oldLine = nextOld;
           newLine = nextNew;
@@ -494,6 +525,9 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
             nextOld === nextNew &&
             oldCount === newCount;
         }
+      } else if (seenHunk && line.startsWith('\\')) {
+        // "\ No newline at end of file" does not consume code line numbers or break split pairing.
+        continue;
       } else if (line.startsWith('+')) lineType = 'add';
       else if (line.startsWith('-')) lineType = 'del';
 
@@ -521,10 +555,12 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
         // Fully-hidden @@ without expand UI: keep lastHunkRow for expandBelow,
         // but don't insert a visual row unless expandBelow is set later.
         if (lineType === 'hunk' && row.hidden && !row.expandAbove) {
+          emitExpandedLines(afterHunkLines);
           continue;
         }
         row.rowIndex = index++;
         rows.push(row);
+        emitExpandedLines(afterHunkLines);
         continue;
       }
 
@@ -553,7 +589,10 @@ export function flattenFilesToVirtualRows(files: any, mode = 'unified', options:
       newLine > 0 &&
       newLine <= fileLines.length
     ) {
-      const below = materializeGap(newLine, fileLines.length, oldLine);
+      const belowPlan = planGap(newLine, fileLines.length, oldLine);
+      emitExpandedLines(belowPlan.beforeLines);
+      emitExpandedLines(belowPlan.afterLines);
+      const below = belowPlan.gap;
       if (below) {
         lastHunkRow.expandBelow = below;
         // Hidden last @@ was not pushed — insert now so expand controls render

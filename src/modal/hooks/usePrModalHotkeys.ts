@@ -186,39 +186,42 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
    */
   function syncOptHintsActive() {
     const ui = uiRef.current || {};
+    // Opt not held / suppressed / palette / confirm → inactive without DOM
+    // queries (this runs on every non-Alt keydown and keyup).
+    const gated =
+      Boolean(optHeldRef.current) &&
+      !optHintsSuppressedRef.current &&
+      !ui.paletteOpen &&
+      !ui.confirmOpen;
     let viewerOpen = false;
-    try {
-      viewerOpen = Boolean(
-        (typeof isEscapeOverlayOpen === 'function' && isEscapeOverlayOpen()) ||
-          (typeof document !== 'undefined' &&
-            (document.querySelector('[data-prp-mermaid-viewer="1"]') ||
-              document.querySelector('[data-prp-image-viewer="1"]') ||
-              document.querySelector('[data-prp-md-viewer="1"]')))
-      );
-    } catch {
-      viewerOpen = false;
-    }
     // Selection jump settle stamps data-prp-selection-nav — keep store off while
     // busy so floatbar + hints re-arm together when busy clears + Opt still held.
     let selectionNavBusy = false;
-    try {
-      selectionNavBusy = Boolean(
-        typeof document !== 'undefined' &&
-          (document.documentElement?.hasAttribute?.('data-prp-selection-nav') ||
-            document.documentElement?.hasAttribute?.(
-              'data-prp-diff-nav-active'
-            ))
-      );
-    } catch {
-      selectionNavBusy = false;
+    if (gated) {
+      try {
+        viewerOpen = Boolean(
+          (typeof isEscapeOverlayOpen === 'function' && isEscapeOverlayOpen()) ||
+            (typeof document !== 'undefined' &&
+              (document.querySelector('[data-prp-mermaid-viewer="1"]') ||
+                document.querySelector('[data-prp-image-viewer="1"]') ||
+                document.querySelector('[data-prp-md-viewer="1"]')))
+        );
+      } catch {
+        viewerOpen = false;
+      }
+      try {
+        selectionNavBusy = Boolean(
+          typeof document !== 'undefined' &&
+            (document.documentElement?.hasAttribute?.('data-prp-selection-nav') ||
+              document.documentElement?.hasAttribute?.(
+                'data-prp-diff-nav-active'
+              ))
+        );
+      } catch {
+        selectionNavBusy = false;
+      }
     }
-    const active =
-      Boolean(optHeldRef.current) &&
-      !optHintsSuppressedRef.current &&
-      !selectionNavBusy &&
-      !ui.paletteOpen &&
-      !ui.confirmOpen &&
-      !viewerOpen;
+    const active = gated && !selectionNavBusy && !viewerOpen;
     useModalStore.getState().setOptHintsActive(active);
     // Selection action group: Opt-hold reveal (no idle auto-show)
     try {
@@ -301,9 +304,10 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
     window.addEventListener('keydown', sync, true);
     window.addEventListener('keyup', sync, true);
     window.addEventListener('blur', clear);
-    document.addEventListener('visibilitychange', () => {
+    const onVisibility = () => {
       if (document.hidden) clear();
-    });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('prp-set-opt-hints', onForce as any, true);
       window.removeEventListener(
@@ -318,6 +322,7 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
       lastHeld = false;
       optHeldRef.current = false;
       stampOptHeldAttr(false);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [open]);
 
@@ -347,7 +352,12 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
     };
     touch();
 
-    const mo = new MutationObserver(() => touch());
+    // pr+ React commits inside the modal host never insert GH's palette.
+    const mo = new MutationObserver((records) => {
+      const host = doc.getElementById('prp-modal-host');
+      if (host && records.every((r) => host.contains(r.target))) return;
+      touch();
+    });
     try {
       const dlg = typeof findGithubCommandPaletteDialog === 'function'
         ? findGithubCommandPaletteDialog(doc)

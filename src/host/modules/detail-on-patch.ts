@@ -14,12 +14,16 @@
           if (!current.open || !current.detail) {
             return ack('stale');
           }
+          const hasPartialIdentity = Boolean(owner || repo || number);
           if (
-            owner &&
-            repo &&
-            number &&
-            (current.owner !== owner ||
-              current.repo !== repo ||
+            hasPartialIdentity &&
+            (!owner ||
+              !repo ||
+              !number ||
+              String(current.owner || '').toLowerCase() !==
+                String(owner).toLowerCase() ||
+              String(current.repo || '').toLowerCase() !==
+                String(repo).toLowerCase() ||
               Number(current.number) !== Number(number))
           ) {
             return ack('stale');

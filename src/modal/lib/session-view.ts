@@ -356,12 +356,3 @@ export function saveSessionView(storage: any, owner: any, repo: any, number: any
     return false;
   }
 }
-
-export function clearSessionView(storage: any, owner: any, repo: any, number: any) {
-  if (!storage || typeof storage.removeItem !== 'function') return;
-  try {
-    storage.removeItem(sessionViewKey(owner, repo, number));
-  } catch {
-    /* ignore */
-  }
-}

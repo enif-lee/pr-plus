@@ -493,63 +493,6 @@ export function shouldPreventConvArrowFallback(opts: {
 }
 
 /**
- * Opt-hold badge slots for PR modal chrome (stack digits, adjacent, step-nav).
- * Pure mapping for UI + tests.
- *
- * @returns {Array<{ id: string, label: string, chord: string, target: string, digit?: number, number?: number|null }>}
- */
-export function buildModalOptHoldSlots(opts: {
-  stackItems?: any[];
-  isMac?: boolean;
-  searchOpen?: boolean;
-  layoutMode?: string;
-} = {}) {
-  const stack = Array.isArray(opts.stackItems) ? opts.stackItems : [];
-  const isMac = opts.isMac !== false;
-  const slots: any[] = [];
-
-  for (let i = 0; i < Math.min(stack.length, 9); i++) {
-    const it = stack[i] || {};
-    const num = Number(it.number);
-    if (!Number.isFinite(num) || num <= 0) continue;
-    slots.push({
-      id: `stack-digit-${i + 1}`,
-      label: isMac ? `⌥${i + 1}` : `Alt+${i + 1}`,
-      chord: `opt+${i + 1}`,
-      target: 'stack',
-      digit: i + 1,
-      number: num,
-    });
-  }
-
-  // Option+[ / ] remain keybindings only — not Opt-hold badge chrome.
-
-  // Step-nav: Find hits, Diff review threads, or Conversation comments
-  const layout = String(opts.layoutMode || '');
-  if (
-    opts.searchOpen ||
-    layout === 'diff' ||
-    layout === 'centered' ||
-    layout === 'conversation'
-  ) {
-    slots.push({
-      id: 'step-prev',
-      label: isMac ? STEP_NAV_SHORTCUT.prev.labelMac : STEP_NAV_SHORTCUT.prev.labelWin,
-      chord: STEP_NAV_SHORTCUT.prev.chord,
-      target: 'step-prev',
-    });
-    slots.push({
-      id: 'step-next',
-      label: isMac ? STEP_NAV_SHORTCUT.next.labelMac : STEP_NAV_SHORTCUT.next.labelWin,
-      chord: STEP_NAV_SHORTCUT.next.chord,
-      target: 'step-next',
-    });
-  }
-
-  return slots;
-}
-
-/**
  * Display label for step-nav shortcuts (platform-aware).
  */
 export function stepNavShortcutLabel(

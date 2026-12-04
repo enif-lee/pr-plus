@@ -97,6 +97,26 @@
 .prp-tip-pop--portal.prp-tip-pop--visible[data-placement='right'] {
   transform: translate(0, -50%);
 }
+/* Portal mounts already visible (TipPopover renders it only while open):
+   start from the hidden geometry so the fade/slide-in still runs. Must come
+   after the visible-transform rules above (same specificity). */
+@starting-style {
+  .prp-tip-pop--portal.prp-tip-pop--visible {
+    opacity: 0;
+  }
+  .prp-tip-pop--portal.prp-tip-pop--visible[data-placement='top'] {
+    transform: translate(-50%, calc(-100% - 0px)) translateY(4px);
+  }
+  .prp-tip-pop--portal.prp-tip-pop--visible[data-placement='bottom'] {
+    transform: translate(-50%, 0) translateY(-4px);
+  }
+  .prp-tip-pop--portal.prp-tip-pop--visible[data-placement='left'] {
+    transform: translate(calc(-100% - 0px), -50%) translateX(4px);
+  }
+  .prp-tip-pop--portal.prp-tip-pop--visible[data-placement='right'] {
+    transform: translate(0, -50%) translateX(-4px);
+  }
+}
 /* In-tree absolute tips (fallback if not portaled) */
 .prp-tip-pop:not(.prp-tip-pop--portal),
 .prp-btn__tip-pop,

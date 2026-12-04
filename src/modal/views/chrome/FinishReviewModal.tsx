@@ -17,7 +17,13 @@ export type FinishReviewModalProps = {
   /** Anchor element (Submit review button) for popover placement. */
   anchorRef?: React.RefObject<HTMLElement | null> | null;
   pendingCount?: number;
-  detail?: { author?: unknown; viewerLogin?: unknown } | null;
+  detail?: {
+    author?: unknown;
+    viewerLogin?: unknown;
+    owner?: string;
+    repo?: string;
+    number?: number;
+  } | null;
   actionBusy?: boolean;
   /** Match modal shell theme when portaled to body. */
   colorMode?: 'light' | 'dark' | string | null;
@@ -25,7 +31,8 @@ export type FinishReviewModalProps = {
   initialEvent?: FinishReviewEvent;
   onClose?: () => void;
   /** Submit selected event + optional body. */
-  onSubmit?: (kind: FinishReviewEvent, body: string) => void | Promise<void>;
+  /** Resolves `false` when the submit failed (panel stays open, text kept). */
+  onSubmit?: (kind: FinishReviewEvent, body: string) => void | boolean | Promise<void | boolean>;
   /** Discard pending review (only shown when pendingCount > 0). */
   onDiscard?: (() => void | Promise<void>) | null;
   /** Attachment upload (same as Conversation / selection composers). */
@@ -100,11 +107,21 @@ export function FinishReviewModal({
   const showVerdictRef = useRef(showVerdict);
   showVerdictRef.current = showVerdict;
 
-  // Reset form when opened
+  /**
+   * Keep the summary across close/reopen (an outside click closes the panel).
+   * Clear it only once a submit/discard closed the panel, or on another PR.
+   */
+  const settledRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (open || !settledRef.current) return;
+    settledRef.current = false;
     setBody('');
   }, [open]);
+  const prKey = `${detail?.owner || ''}/${detail?.repo || ''}#${detail?.number || ''}`;
+  useEffect(() => {
+    settledRef.current = false;
+    setBody('');
+  }, [prKey]);
 
   // Position under anchor (or top-right fallback)
   useLayoutEffect(() => {
@@ -221,7 +238,9 @@ export function FinishReviewModal({
       if (kind === 'approve' || kind === 'request_changes') {
         if (!showVerdictRef.current) return;
       }
-      await onSubmitRef.current?.(kind, bodyRef.current);
+      settledRef.current = true;
+      const ok = await onSubmitRef.current?.(kind, bodyRef.current);
+      if (ok === false) settledRef.current = false;
     }
 
     const onKey = (e: KeyboardEvent) => {
@@ -290,6 +309,7 @@ export function FinishReviewModal({
         if (!onDiscardRef.current) return;
         stop(e);
         if (actionBusyRef.current) return;
+        settledRef.current = true;
         void onDiscardRef.current();
       }
     };
@@ -354,7 +374,9 @@ export function FinishReviewModal({
     if (kind === 'approve' || kind === 'request_changes') {
       if (!showVerdict) return;
     }
-    await onSubmit?.(kind, body);
+    settledRef.current = true;
+    const ok = await onSubmit?.(kind, body);
+    if (ok === false) settledRef.current = false;
   }
 
   const sub =
@@ -431,7 +453,10 @@ export function FinishReviewModal({
                   size="sm"
                   variant="danger"
                   disabled={actionBusy}
-                  onClick={(): any => void onDiscard?.()}
+                  onClick={(): any => {
+                    settledRef.current = true;
+                    void onDiscard?.();
+                  }}
                   title={t('cta_discard_pending')}
                   shortcut={scDiscard}
                   tipPlacement="top"

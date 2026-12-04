@@ -89,10 +89,60 @@ describe('applyListRowFromDetail', () => {
     const labels = [...doc.querySelectorAll('.pr-tree-list-label')].map(
       (el) => el.textContent
     );
-    expect(labels).toEqual(['enhancement', 'docs']);
+    // Painted in GitHub's name order (same as the in-place list refresh)
+    expect(labels).toEqual(['docs', 'enhancement']);
     expect(doc.querySelector('a.Link--muted span')?.textContent).toBe('7');
     // Draft badge from applyRowMeta
     expect(doc.querySelector('.pr-tree-badge-draft')?.textContent).toBe('Draft');
+  });
+
+  test('keeps list-only meta (checks, change stats) and their nodes when the shell closes', () => {
+    const api = loadDomApi();
+    const dom = new JSDOM(classicListHtml());
+    const doc = dom.window.document;
+    // List decorations from the pulls list data (checks + stats live only here)
+    api.applyListDecorations(doc, [
+      {
+        number: 42,
+        title: 'Old title',
+        draft: false,
+        baseRef: 'main',
+        headRef: 'feat/x',
+        author: 'alice',
+        additions: 12,
+        deletions: 3,
+        listChecksState: 'SUCCESS',
+        listChecksPassed: 2,
+        listChecksTotal: 2,
+      },
+    ]);
+    const meta = doc.querySelector('.pr-tree-second-row');
+    const checksBefore = meta?.querySelector('.pr-tree-checks');
+    const statsBefore = meta?.querySelector('.pr-tree-change-stats');
+    expect(checksBefore).toBeTruthy();
+    expect(statsBefore).toBeTruthy();
+
+    const removed: string[] = [];
+    const mo = new dom.window.MutationObserver((recs: any[]) => {
+      for (const r of recs) r.removedNodes.forEach((n: any) => removed.push(String(n.className)));
+    });
+    mo.observe(meta!, { childList: true });
+    // Close write-through: open detail has no checks / stats fields
+    api.applyListRowFromDetail(doc, 42, {
+      number: 42,
+      title: 'Old title',
+      draft: false,
+      baseRef: 'main',
+      headRef: 'feat/x',
+      author: 'alice',
+      labels: [],
+    });
+    const recs = mo.takeRecords();
+    for (const r of recs) r.removedNodes.forEach((n: any) => removed.push(String(n.className)));
+    mo.disconnect();
+    expect(meta?.querySelector('.pr-tree-checks')).toBe(checksBefore);
+    expect(meta?.querySelector('.pr-tree-change-stats')).toBe(statsBefore);
+    expect(removed).toEqual([]);
   });
 
   test('clears labels when detail.labels is empty', () => {

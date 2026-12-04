@@ -7,20 +7,8 @@
 export const LAYOUT_CENTERED = 'centered';
 export const LAYOUT_DIFF = 'diff';
 
-export function isValidLayoutMode(mode: any) {
-  return mode === LAYOUT_CENTERED || mode === LAYOUT_DIFF;
-}
-
 export function toggleDiffLayout(mode: any) {
   return mode === LAYOUT_DIFF ? LAYOUT_CENTERED : LAYOUT_DIFF;
-}
-
-export function openDiffLayout() {
-  return LAYOUT_DIFF;
-}
-
-export function closeDiffLayout() {
-  return LAYOUT_CENTERED;
 }
 
 export function layoutClassName(mode: any) {

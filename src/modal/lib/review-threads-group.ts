@@ -15,25 +15,63 @@ import {
  */
 export function groupReviewThreads(comments: any) {
   const list = Array.isArray(comments) ? comments : [];
-  const byId = new Map();
+  const byId = new Map<string, any>();
   for (const c of list) {
-    if (c && c.id != null) byId.set(String(c.id), c);
+    if (c && c.id != null && !byId.has(String(c.id))) {
+      byId.set(String(c.id), c);
+    }
   }
-  const roots = [];
-  const children = new Map();
+  // Resolve every comment to its top-most root, breaking cycles deterministically
+  // so 2-hop+ replies and cyclic inReplyToId graphs never silently drop comments.
+  const rootOf = new Map<any, any>();
+  const resolveRoot = (start: any): any => {
+    if (rootOf.has(start)) return rootOf.get(start);
+    const chain: any[] = [];
+    const seen = new Set<any>();
+    let cur = start;
+    while (cur) {
+      if (rootOf.has(cur)) {
+        const r = rootOf.get(cur);
+        for (const n of chain) rootOf.set(n, r);
+        return r;
+      }
+      if (seen.has(cur)) {
+        // Cycle detected: elect first member encountered in the cycle as root
+        const cycleStart = chain.indexOf(cur);
+        const elected = cycleStart >= 0 ? chain[cycleStart] : cur;
+        for (const n of chain) rootOf.set(n, elected);
+        return elected;
+      }
+      seen.add(cur);
+      chain.push(cur);
+      const parentId = cur.inReplyToId ?? cur.in_reply_to_id ?? null;
+      if (parentId == null) break;
+      const parent = byId.get(String(parentId));
+      if (!parent || parent === cur) break;
+      cur = parent;
+    }
+    const root = cur;
+    for (const n of chain) rootOf.set(n, root);
+    return root;
+  };
+
+  const roots: any[] = [];
+  const seenRoots = new Set<any>();
+  const repliesByRoot = new Map<any, any[]>();
   for (const c of list) {
     if (!c) continue;
-    const parentId = c.inReplyToId ?? c.in_reply_to_id ?? null;
-    if (parentId != null && byId.has(String(parentId))) {
-      const key = String(parentId);
-      if (!children.has(key)) children.set(key, []);
-      children.get(key).push(c);
-    } else {
-      roots.push(c);
+    const root = resolveRoot(c);
+    if (!seenRoots.has(root)) {
+      seenRoots.add(root);
+      roots.push(root);
+    }
+    if (c !== root) {
+      if (!repliesByRoot.has(root)) repliesByRoot.set(root, []);
+      repliesByRoot.get(root)!.push(c);
     }
   }
   return roots.map((root) => {
-    const replies = (children.get(String(root.id)) || []).slice().sort((a: any, b: any) =>
+    const replies = (repliesByRoot.get(root) || []).slice().sort((a: any, b: any) =>
       String(a.createdAt || a.created_at || '').localeCompare(
         String(b.createdAt || b.created_at || '')
       )

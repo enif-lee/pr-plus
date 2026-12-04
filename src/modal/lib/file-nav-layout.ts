@@ -6,11 +6,6 @@
 export const FILE_NAV_MIN_WIDTH = 160;
 export const FILE_NAV_MAX_WIDTH = 520;
 export const FILE_NAV_DEFAULT_WIDTH = 260;
-/**
- * Legacy rail width (no longer used for collapsed layout — expand is toolbar-only).
- * Kept for any callers that still reference the constant.
- */
-export const FILE_NAV_RAIL_WIDTH = 0;
 export const FILE_NAV_PREF_KEY = 'prp:file-nav';
 
 export type FileNavPref = {

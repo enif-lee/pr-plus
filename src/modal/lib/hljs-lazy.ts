@@ -218,9 +218,3 @@ export function prefetchHljsLanguages(
     void ensureHljsLanguage(id);
   }
 }
-
-/** @internal test helper */
-export function __resetHljsLazyForTests() {
-  loading.clear();
-  listeners.clear();
-}

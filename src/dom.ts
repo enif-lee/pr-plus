@@ -976,24 +976,27 @@ function patchListRowTitle(row: any, title: any) {
  * untouched rows keep GitHub's own filter chips. Draft / branch meta comes
  * from the open-pulls decorations, not from here.
  */
+/**
+ * Repaint label chips only when the set differs. GitHub paints chips sorted by
+ * name (API order differs); rebuilding identical chips made them flash.
+ */
+function syncListRowLabels(doc: any, row: any, labels: any) {
+  const byName = (a: string, b: string) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' });
+  const next = (Array.isArray(labels) ? labels : [])
+    .map(normalizeListLabel)
+    .filter(Boolean)
+    .sort((a: any, b: any) => byName(a.name, b.name));
+  const painted = readListRowLabelNames(row).sort(byName);
+  if (next.map((l: any) => l.name).join('\n') === painted.join('\n')) return false;
+  return applyListRowLabels(doc, row, next);
+}
+
 function applyListRowSnapshot(doc: any, row: any, pr: any) {
   if (!doc || !row || !pr || typeof pr !== 'object') return false;
   let changed = patchListRowTitle(row, pr.title);
-  if (Array.isArray(pr.labels)) {
-    // GitHub paints chips sorted by name; API order differs
-    const byName = (a: string, b: string) =>
-      a.localeCompare(b, undefined, { sensitivity: 'base' });
-    const next = pr.labels
-      .map(normalizeListLabel)
-      .filter(Boolean)
-      .sort((a: any, b: any) => byName(a.name, b.name));
-    const painted = readListRowLabelNames(row).sort(byName);
-    if (
-      next.map((l: any) => l.name).join('\n') !== painted.join('\n') &&
-      applyListRowLabels(doc, row, next)
-    ) {
-      changed = true;
-    }
+  if (Array.isArray(pr.labels) && syncListRowLabels(doc, row, pr.labels)) {
+    changed = true;
   }
   const count = Number(pr.listCommentCount);
   if (
@@ -1031,7 +1034,7 @@ function applyListRowFromDetail(doc: any, prNumber: any, detail: any) {
   // Only when the key is present (explicit write-through). Missing key = leave
   // server HTML alone so a partial detail snapshot cannot wipe chips.
   if (Object.prototype.hasOwnProperty.call(detail, 'labels')) {
-    if (applyListRowLabels(doc, row, detail.labels || [])) changed = true;
+    if (syncListRowLabels(doc, row, detail.labels || [])) changed = true;
   }
 
   // Comment count when caller provides a complete total
@@ -1042,21 +1045,27 @@ function applyListRowFromDetail(doc: any, prNumber: any, detail: any) {
     if (updateListRowCommentCount(doc, n, commentCount)) changed = true;
   }
 
-  // pr+ second-line meta: draft / branch / magic links
-  const prShape = {
-    number: n,
-    title: detail.title,
-    draft: Boolean(detail.draft),
-    baseRef: detail.baseRef || detail.base?.ref || '',
-    headRef: detail.headRef || detail.head?.ref || '',
-    author:
-      typeof detail.author === 'string'
-        ? detail.author
-        : detail.author?.login || detail.user?.login || '',
-    labels: Array.isArray(detail.labels) ? detail.labels : [],
-    magicLinks: detail.magicLinks,
-  };
-  if (applyRowMeta(doc, row, prShape)) changed = true;
+  // pr+ second-line meta: draft / branch / magic links. Patch only what the
+  // detail carries onto the row's list data — replacing it dropped checks,
+  // change stats and opened-at until the list refresh restored them (flicker
+  // right after the shell closes).
+  const patch: any = { number: n };
+  if (detail.title != null) patch.title = detail.title;
+  if (Object.prototype.hasOwnProperty.call(detail, 'draft')) {
+    patch.draft = Boolean(detail.draft);
+  }
+  const baseRef = detail.baseRef || detail.base?.ref;
+  if (baseRef) patch.baseRef = baseRef;
+  const headRef = detail.headRef || detail.head?.ref;
+  if (headRef) patch.headRef = headRef;
+  const author =
+    typeof detail.author === 'string'
+      ? detail.author
+      : detail.author?.login || detail.user?.login;
+  if (author) patch.author = author;
+  if (Array.isArray(detail.labels)) patch.labels = detail.labels;
+  if (detail.magicLinks !== undefined) patch.magicLinks = detail.magicLinks;
+  if (applyRowMeta(doc, row, { ...(row.__prTreePr || {}), ...patch })) changed = true;
 
   return changed;
 }

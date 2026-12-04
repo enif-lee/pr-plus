@@ -45,13 +45,6 @@ export function isMarkdownPath(path: unknown): boolean {
   return MARKDOWN_EXT_RE.test(p);
 }
 
-export function markdownPreviewExceedsCap(
-  oldText: unknown,
-  newText: unknown
-): boolean {
-  return String(oldText ?? '').length + String(newText ?? '').length > MD_PREVIEW_MAX_CHARS;
-}
-
 /**
  * Normalize old/new sides from PR file status. Added → empty old; deleted → empty new.
  */
@@ -154,7 +147,23 @@ export function splitWordsKeep(text: string): string[] {
   return out;
 }
 
+/**
+ * A common token prefix is taken as `eq` by the backtrack below anyway, so the
+ * DP only runs on the rest (same ops; edits near the line end skip most of the
+ * O(n×m) table). A common suffix is NOT trimmed: it changes tie-breaking.
+ */
 function diffTokenArraysUnmerged(a: string[], b: string[]): TokenOp[] {
+  let pre = 0;
+  const maxPre = Math.min(a.length, b.length);
+  while (pre < maxPre && a[pre] === b[pre]) pre += 1;
+  if (pre === 0) return diffTokenArraysMiddle(a, b);
+  const out: TokenOp[] = [];
+  for (let i = 0; i < pre; i++) out.push({ kind: 'eq', token: a[i] });
+  for (const op of diffTokenArraysMiddle(a.slice(pre), b.slice(pre))) out.push(op);
+  return out;
+}
+
+function diffTokenArraysMiddle(a: string[], b: string[]): TokenOp[] {
   const n = a.length;
   const m = b.length;
   if (n === 0 && m === 0) return [];
@@ -321,9 +330,6 @@ export function wordDiff(
   );
   return concatOps(expandLineOpsWithWordDiff(lineOps));
 }
-
-/** @deprecated Use wordDiff */
-export const letterDiff = wordDiff;
 
 function escapeHtmlText(s: string): string {
   return s

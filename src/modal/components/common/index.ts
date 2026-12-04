@@ -28,6 +28,5 @@ export { UserLink } from './UserLink';
 export { LabelLink } from './LabelLink';
 export { RefLink } from './RefLink';
 export { Avatar } from './Avatar';
-export { PenIcon } from './PenIcon';
 export * from './icons';
 export * from './utils';

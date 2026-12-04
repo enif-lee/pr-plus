@@ -7,11 +7,6 @@ export const ASIDE_PREF_KEY = 'prp:aside-rail';
 export const ASIDE_EXPANDED_WIDTH = 280;
 /** Compact rail width for labels, small avatars, and the check stack. */
 export const ASIDE_COLLAPSED_WIDTH = 96;
-/**
- * Vertical splitter track between main and aside (hosts collapse control).
- * The hairline and circular control are centered in the track.
- */
-export const ASIDE_SPLITTER_WIDTH = 28;
 
 export type AsideRailPref = {
   collapsed: boolean;
@@ -89,15 +84,6 @@ export function resolveAsideStorage(
     /* ignore */
   }
   return null;
-}
-
-/**
- * CSS grid-template-columns for conversation: main | splitter | aside
- * Splitter column hosts the vertical line + circular collapse control.
- */
-export function conversationGridTemplate(collapsed: unknown): string {
-  const w = Boolean(collapsed) ? ASIDE_COLLAPSED_WIDTH : ASIDE_EXPANDED_WIDTH;
-  return `minmax(0, 1fr) ${ASIDE_SPLITTER_WIDTH}px ${w}px`;
 }
 
 /** Aside column width in px (for --prp-aside-w CSS var; media queries can still collapse layout). */

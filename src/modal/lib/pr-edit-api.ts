@@ -4,154 +4,6 @@
  * Unit-tested without network; fetch layer uses the same shapes.
  */
 
-export function buildUpdatePullRequest(owner: any, repo: any, pullNumber: any, fields: any = {
-  // typed loosely for mutable REST payloads
-}) {
-  const body: any = {};
-  if (fields.title != null) body.title = String(fields.title);
-  if (fields.body != null) body.body = String(fields.body);
-  if (fields.base != null) body.base = String(fields.base);
-  if (fields.state != null) body.state = fields.state === 'closed' ? 'closed' : 'open';
-  return {
-    method: 'PATCH',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}`,
-    body,
-  };
-}
-
-export function buildEditIssueComment(owner: any, repo: any, commentId: any, body: any) {
-  return {
-    method: 'PATCH',
-    url: `https://api.github.com/repos/${owner}/${repo}/issues/comments/${commentId}`,
-    body: { body: String(body || '') },
-  };
-}
-
-export function buildEditReviewComment(owner: any, repo: any, commentId: any, body: any) {
-  return {
-    method: 'PATCH',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/comments/${commentId}`,
-    body: { body: String(body || '') },
-  };
-}
-
-export function buildRequestReviewers(owner: any, repo: any, pullNumber: any, { reviewers = [], teamReviewers = [] }: any = {}) {
-  return {
-    method: 'POST',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}/requested_reviewers`,
-    body: {
-      reviewers: reviewers.slice(),
-      team_reviewers: teamReviewers.slice(),
-    },
-  };
-}
-
-export function buildRemoveReviewers(owner: any, repo: any, pullNumber: any, { reviewers = [], teamReviewers = [] }: any = {}) {
-  return {
-    method: 'DELETE',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}/requested_reviewers`,
-    body: {
-      reviewers: reviewers.slice(),
-      team_reviewers: teamReviewers.slice(),
-    },
-  };
-}
-
-export function buildSetAssignees(owner: any, repo: any, issueNumber: any, assignees: any) {
-  return {
-    method: 'POST',
-    url: `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/assignees`,
-    body: { assignees: (assignees || []).slice() },
-  };
-}
-
-export function buildRemoveAssignees(owner: any, repo: any, issueNumber: any, assignees: any) {
-  return {
-    method: 'DELETE',
-    url: `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/assignees`,
-    body: { assignees: (assignees || []).slice() },
-  };
-}
-
-export function buildSetLabels(owner: any, repo: any, issueNumber: any, labels: any) {
-  return {
-    method: 'PUT',
-    url: `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/labels`,
-    body: { labels: (labels || []).slice() },
-  };
-}
-
-/** Merge PR via REST. mergeMethod: merge | squash | rebase */
-export function buildMergePullRequest(owner: any, repo: any, pullNumber: any, { mergeMethod = 'merge', commitTitle, commitMessage }: any = {}) {
-  const body: any = { merge_method: mergeMethod };
-  if (commitTitle != null) body.commit_title = String(commitTitle);
-  if (commitMessage != null) body.commit_message = String(commitMessage);
-  return {
-    method: 'PUT',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}/merge`,
-    body,
-  };
-}
-
-/** Update PR head branch with latest base (update branch button). */
-export function buildUpdateBranch(owner: any, repo: any, pullNumber: any, { expectedHeadSha }: any = {}) {
-  const body: any = {};
-  if (expectedHeadSha) body.expected_head_sha = String(expectedHeadSha);
-  return {
-    method: 'PUT',
-    url: `https://api.github.com/repos/${owner}/${repo}/pulls/${pullNumber}/update-branch`,
-    body,
-  };
-}
-
-/**
- * Issue/PR subscription via GraphQL updateSubscription
- * (REST /issues/{n}/subscription is 404 / removed for many tokens).
- */
-export function buildSetSubscription(
-  owner: any,
-  repo: any,
-  issueNumber: any,
-  { subscribed = true, ignored = false, nodeId = null }: any = {}
-) {
-  const state = ignored ? 'IGNORED' : subscribed ? 'SUBSCRIBED' : 'UNSUBSCRIBED';
-  return {
-    method: 'POST',
-    url: 'https://api.github.com/graphql',
-    body: {
-      query: `mutation($id:ID!,$state:SubscriptionState!){
-  updateSubscription(input:{subscribableId:$id, state:$state}) {
-    subscribable {
-      ... on PullRequest { id viewerSubscription }
-      ... on Issue { id viewerSubscription }
-    }
-  }
-}`,
-      variables: {
-        id: String(nodeId || ''),
-        state,
-      },
-    },
-  };
-}
-
-export function buildDeleteSubscription(owner: any, repo: any, issueNumber: any, nodeId: any = null) {
-  return buildSetSubscription(owner, repo, issueNumber, {
-    subscribed: false,
-    ignored: false,
-    nodeId,
-  });
-}
-
-/** Set or clear milestone on the PR issue. */
-export function buildSetMilestone(owner: any, repo: any, issueNumber: any, milestoneNumber: any) {
-  return {
-    method: 'PATCH',
-    url: `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}`,
-    body: { milestone: milestoneNumber == null ? null : Number(milestoneNumber) },
-  };
-}
-
 /**
  * GraphQL mutation names for draft stage (need pullRequest node id).
  * @param {'draft'|'ready'} stage
@@ -334,9 +186,10 @@ export function applySuggestionToFileContent(fileContent: any, { startLine, endL
 
   const start = Math.max(1, Number(startLine) || 1);
   const end = Math.max(start, Number(endLine) || start);
-  const sugLines = String(suggestion ?? '').split('\n');
+  const sugStr = String(suggestion ?? '');
+  const sugLines = sugStr.split('\n');
   // Drop final empty from suggestion if it was trailing newline only
-  if (sugLines.length && sugLines[sugLines.length - 1] === '' && suggestion.endsWith('\n')) {
+  if (sugLines.length && sugLines[sugLines.length - 1] === '' && sugStr.endsWith('\n')) {
     sugLines.pop();
   }
 
@@ -346,29 +199,6 @@ export function applySuggestionToFileContent(fileContent: any, { startLine, endL
   let out = next.join('\n');
   if (endsWithNl || out.length) out = out.endsWith('\n') ? out : `${out}\n`;
   return out;
-}
-
-/**
- * Contents API PUT shape for committing applied suggestion on head branch.
- */
-export function buildApplySuggestionCommitRequest(
-  owner: any,
-  repo: any,
-  { path, branch, contentBase64, sha, message }: any
-) {
-  return {
-    method: 'PUT',
-    url: `https://api.github.com/repos/${owner}/${repo}/contents/${path
-      .split('/')
-      .map(encodeURIComponent)
-      .join('/')}`,
-    body: {
-      message: message || `Apply suggestion to ${path}`,
-      content: contentBase64,
-      branch,
-      sha,
-    },
-  };
 }
 
 /**

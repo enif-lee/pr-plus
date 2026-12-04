@@ -14,38 +14,6 @@ function escapeCssAttr(a: string): string {
 }
 
 /**
- * Align `child` to the top of `scroller` by adjusting scrollTop only.
- * Used for in-group thread hops that share one virtual row index
- * (row jump alone would leave scrollTop unchanged).
- * @returns delta applied (0 if no-op / missing nodes)
- */
-export function scrollChildToScrollerTop(
-  scroller: HTMLElement | null | undefined,
-  child: HTMLElement | null | undefined,
-  opts?: { pad?: number; minDelta?: number } | null
-): number {
-  if (!scroller || !child) return 0;
-  const pad = Number.isFinite(opts?.pad as number) ? Number(opts?.pad) : 0;
-  const minDelta = Number.isFinite(opts?.minDelta as number)
-    ? Number(opts?.minDelta)
-    : 1;
-  try {
-    const sRect = scroller.getBoundingClientRect();
-    const cRect = child.getBoundingClientRect();
-    const delta = cRect.top - sRect.top - pad;
-    if (Math.abs(delta) <= minDelta) return 0;
-    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    const next = Math.min(max, Math.max(0, scroller.scrollTop + delta));
-    const applied = next - scroller.scrollTop;
-    if (Math.abs(applied) <= minDelta) return 0;
-    scroller.scrollTop = next;
-    return applied;
-  } catch {
-    return 0;
-  }
-}
-
-/**
  * Product virtual / panel scrollers (Diff list, Conversation timeline, etc.).
  * Used after focus moves into a composer so the input is not left off-screen.
  */

@@ -12,61 +12,6 @@ import {
  * Pure review-thread grouping, counts, resolve/reply request builders.
  */
 
-/**
- * Group review comments into threads by root (in_reply_to_id).
- * @param {Array} comments
- * @returns {Array<{ id, path, line, side, root, replies, resolved, threadNodeId }>}
- */
-export function mergeReviewThreadMeta(comments: any, threads: any) {
-  const list = Array.isArray(comments) ? comments : [];
-  /** @type {Map<string, { threadNodeId: string, resolved: boolean }>} */
-  const byCommentId = new Map();
-  for (const t of Array.isArray(threads) ? threads : []) {
-    if (!t || !t.threadNodeId) continue;
-    const meta = {
-      threadNodeId: String(t.threadNodeId),
-      resolved: Boolean(t.resolved),
-    };
-    for (const id of t.commentIds || []) {
-      if (id == null) continue;
-      byCommentId.set(String(id), meta);
-    }
-  }
-  return list.map((c) => {
-    if (!c) return c;
-    const meta = c.id != null ? byCommentId.get(String(c.id)) : null;
-    if (!meta) {
-      return {
-        ...c,
-        threadNodeId: c.threadNodeId || null,
-        resolved: Boolean(c.resolved),
-      };
-    }
-    return {
-      ...c,
-      threadNodeId: meta.threadNodeId,
-      resolved: meta.resolved,
-    };
-  });
-}
-
-/**
- * Normalize GraphQL reviewThreads.nodes into merge-friendly rows.
- * @param {Array} nodes
- */
-export function mapGraphqlReviewThreads(nodes: any) {
-  if (!Array.isArray(nodes)) return [];
-  return nodes
-    .filter((t) => t && t.id)
-    .map((t) => ({
-      threadNodeId: t.id,
-      resolved: Boolean(t.isResolved),
-      commentIds: (t.comments?.nodes || [])
-        .map((c: any) => c?.databaseId)
-        .filter((id: any) => id != null),
-    }));
-}
-
 function isFullReviewCommentNode(node: any): boolean {
   return Boolean(node) && typeof node === 'object' && 'diffHunk' in node;
 }
@@ -284,7 +229,8 @@ export function retainShellCommentsAfterBulk(
 /**
  * Replace comments for hydrated threads **in place** (stable sibling order).
  * Walking prevComments, the first time a loaded threadNodeId is seen, emit that
- * thread's bulk comments at that position; drop old placeholders/previews for it.
+ * thread's bulk comments at that position; drop old placeholders/previews for it
+ * (pending rows missing from the bulk are kept).
  * Bulk-only threads (not in prev) append at end.
  *
  * @param {any[]} prevComments
@@ -318,6 +264,10 @@ export function hydrateReviewCommentsInPlace(
     const row = c._commentsPreview ? { ...c, _commentsPreview: false } : c;
     bulkByTid.get(tid).push(row);
   }
+  const bulkIds = new Set<string>();
+  for (const rows of bulkByTid.values()) {
+    for (const bc of rows) bulkIds.add(String(bc.id));
+  }
   const emitted = new Set();
   const result = [];
   for (const c of Array.isArray(prevComments) ? prevComments : []) {
@@ -328,6 +278,11 @@ export function hydrateReviewCommentsInPlace(
         emitted.add(tid);
         const bulk = bulkByTid.get(tid) || [];
         for (const bc of bulk) result.push(bc);
+      }
+      // Keep the viewer's live pending replies the bulk did not return
+      // (same rule as the fetch/bridge refresh fallbacks).
+      if (c.pending && c.id != null && !bulkIds.has(String(c.id))) {
+        result.push(c);
       }
       continue;
     }
@@ -364,30 +319,40 @@ export function mergeThreadCommentsBulkIntoDetail(detail: any, bulkPage: any) {
       .filter((t: any) => t?.threadNodeId)
       .map((t: any) => [String(t.threadNodeId), t])
   );
+  const commentsByTid = new Set(
+    bulkComments
+      .map((c: any) => (c?.threadNodeId != null ? String(c.threadNodeId) : ''))
+      .filter(Boolean)
+  );
+  const loadedIds = new Set<string>();
   // Preserve reviewThreads array order from prev
   const reviewThreads = prevTh.map((t: any) => {
     const id = t?.threadNodeId ? String(t.threadNodeId) : '';
     const full = id ? byId.get(id) : null;
     if (!full) return t;
     const fullObj = full && typeof full === 'object' ? (full as any) : {};
+    const didLoad =
+      fullObj.commentsLoaded !== false &&
+      (fullObj.commentsLoaded === true || commentsByTid.has(id));
+    if (didLoad) loadedIds.add(id);
     return {
       ...t,
       ...fullObj,
-      commentsLoaded: true,
-      commentIds: Array.isArray(fullObj.commentIds)
-        ? fullObj.commentIds
-        : t.commentIds || [],
+      commentsLoaded: didLoad ? true : Boolean(t.commentsLoaded),
+      commentIds:
+        Array.isArray(fullObj.commentIds) && fullObj.commentIds.length > 0
+          ? fullObj.commentIds
+          : t.commentIds || [],
     };
   });
   // Also append bulk-only threads
   for (const t of bulkThreads) {
     const id = t?.threadNodeId ? String(t.threadNodeId) : '';
     if (!id || prevTh.some((p: any) => String(p?.threadNodeId) === id)) continue;
-    reviewThreads.push({ ...t, commentsLoaded: true });
+    const didLoad = t.commentsLoaded !== false && (t.commentsLoaded === true || commentsByTid.has(id));
+    if (didLoad) loadedIds.add(id);
+    reviewThreads.push({ ...t, commentsLoaded: didLoad });
   }
-  const loadedIds = new Set(
-    bulkThreads.map((t: any) => String(t?.threadNodeId || '')).filter(Boolean)
-  );
   const reviewComments = hydrateReviewCommentsInPlace(
     prevRc,
     bulkComments,

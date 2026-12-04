@@ -118,34 +118,6 @@ export function clampPercent(n: number): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
-/** Linear interpolate integer display values. t in [0,1]. */
-export function easeCounter(from: number, to: number, t: number): number {
-  const a = Number(from) || 0;
-  const b = Number(to) || 0;
-  const u = Math.min(1, Math.max(0, Number(t) || 0));
-  // ease-out cubic
-  const e = 1 - Math.pow(1 - u, 3);
-  return Math.round(a + (b - a) * e);
-}
-
-/**
- * Produce intermediate counter samples from a→b over steps (for tests / rAF).
- */
-export function tweenCounterSamples(
-  from: number,
-  to: number,
-  steps = 8
-): number[] {
-  const n = Math.max(2, Math.floor(steps));
-  const out: number[] = [];
-  for (let i = 0; i <= n; i++) {
-    out.push(easeCounter(from, to, i / n));
-  }
-  // Guarantee last is exact target
-  out[out.length - 1] = Math.round(to);
-  return out;
-}
-
 /**
  * Default unit weights for open/refresh parallel fetches.
  * Each completing promise should call `complete(key, weight)` so the bar

@@ -1,46 +1,13 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { Button } from '@common/Button';
-import { Badge } from '@common/Badge';
 import { TipPopover } from '@common/TipPopover';
-import { UserLink } from '@common/UserLink';
-import { RefLink } from '@common/RefLink';
 import { Avatar } from '@common/Avatar';
-import {
-  IconArrowLeft,
-  IconCheck,
-  IconCircleSlash,
-  IconCopy,
-  IconKebab,
-  IconLinkExternal,
-  IconMarkGithub,
-  IconPencil,
-  IconShellMode,
-  IconFullscreen,
-  IconX,
-  IconBell,
-  IconBellSlash,
-  IconSync,
-  IconFileDiff,
-  IconConversation,
-} from '@common/icons';
-import { EMBED_RESTORE_SHORTCUT } from '@lib/page-embed';
-import { LAYOUT_DIFF } from '@lib/layout-mode';
-import { headerReviewCompact } from '@lib/header-layout';
-import { branchRefCopyText, copyTextToClipboard } from '@lib/copy-to-clipboard';
 import { buildUnifiedReviewerRows } from '@lib/searchable-select';
-import {
-  detectEmojiTrigger,
-  filterEmojis,
-  applyEmojiInsertion,
-  emojiMenuLabel,
-} from '@lib/markdown-composer';
 import { reviewStatusTone } from '@common/utils';
 import { hasChecksData } from '../conversation/ChecksPanel';
 import {
   buildCheckStackGroups,
   CheckOutcomeIcon,
 } from '../conversation/ChecksSummary';
-import { useModalStore } from '../../store/modal-store';
 import { useDetailUiStore } from '../../store/detail-ui-store';
 import { useT } from '@lib/locale-context';
 import { formatMessage } from '@lib/i18n';

@@ -63,7 +63,6 @@ describe('domain-context', () => {
     const root = path.join(__dirname, '..');
     const consumers = [
       'src/modal/views/conversation/ComposerCard.tsx',
-      'src/modal/views/chrome/PendingReviewBar.tsx',
       'src/modal/views/conversation/ConversationView.tsx',
       'src/modal/views/pr-modal/DiffWorkspace.tsx',
     ];

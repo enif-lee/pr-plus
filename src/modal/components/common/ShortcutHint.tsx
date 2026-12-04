@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   clampTipCoords,
@@ -81,6 +81,112 @@ function readSelectionNavBusy(): boolean {
   }
 }
 
+type DomHintState = {
+  held: boolean;
+  busy: boolean;
+  suppressed: boolean;
+  viewerOpen: boolean;
+};
+
+const DOM_HINT_INITIAL: DomHintState = {
+  held: false,
+  busy: false,
+  suppressed: false,
+  viewerOpen: false,
+};
+
+/**
+ * One shared DOM watcher for every mounted ShortcutHint (there are dozens):
+ * a single MutationObserver + 80ms interval instead of one pair per instance.
+ * Runs only while at least one hint is mounted.
+ */
+let domHintState: DomHintState = DOM_HINT_INITIAL;
+const domHintListeners = new Set<() => void>();
+let stopDomHintWatch: (() => void) | null = null;
+
+/** Re-read the DOM; returns true when the cached snapshot changed. */
+function refreshDomHintState(): boolean {
+  const next: DomHintState = {
+    held: readDomOptHeld(),
+    busy: readSelectionNavBusy(),
+    suppressed: readOptHintsSuppressed(),
+    viewerOpen: readViewerOpen(),
+  };
+  const prev = domHintState;
+  if (
+    prev.held === next.held &&
+    prev.busy === next.busy &&
+    prev.suppressed === next.suppressed &&
+    prev.viewerOpen === next.viewerOpen
+  ) {
+    return false;
+  }
+  domHintState = next;
+  return true;
+}
+
+function syncDomHintState() {
+  if (!refreshDomHintState()) return;
+  for (const l of Array.from(domHintListeners)) l();
+}
+
+// Observe DOM latch + navigation busy markers. Page-world e2e sets the Opt
+// attribute; selection and Diff navigation stamp their own busy attributes.
+// MutationObserver + cheap interval; not per-frame rAF.
+function startDomHintWatch(): () => void {
+  let mo: MutationObserver | null = null;
+  try {
+    mo = new MutationObserver(syncDomHintState);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [
+        'data-prp-opt-held',
+        'data-prp-diff-nav-active',
+        FULLSCREEN_VIEWER_OPEN_ATTR,
+        'class',
+        SELECTION_NAV_BUSY_ATTR,
+        OPT_HINTS_SUPPRESSED_ATTR,
+      ],
+    });
+    if (document.body) {
+      mo.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class'],
+      });
+    }
+  } catch {
+    /* ignore */
+  }
+  const iv = window.setInterval(syncDomHintState, 80);
+  return () => {
+    mo?.disconnect();
+    window.clearInterval(iv);
+  };
+}
+
+function subscribeDomHintState(listener: () => void) {
+  domHintListeners.add(listener);
+  if (!stopDomHintWatch) stopDomHintWatch = startDomHintWatch();
+  syncDomHintState();
+  return () => {
+    domHintListeners.delete(listener);
+    if (!domHintListeners.size && stopDomHintWatch) {
+      stopDomHintWatch();
+      stopDomHintWatch = null;
+    }
+  };
+}
+
+function getDomHintState(): DomHintState {
+  // No watcher yet (first render): read the DOM now so mount sees live state.
+  if (!stopDomHintWatch) refreshDomHintState();
+  return domHintState;
+}
+
+function getServerDomHintState(): DomHintState {
+  return DOM_HINT_INITIAL;
+}
+
 export function ShortcutHint({
   show: showProp,
   label,
@@ -93,57 +199,16 @@ export function ShortcutHint({
   preferredPlacement?: TipPlacement;
 }) {
   const storeShow = useModalStore((s) => s.optHintsActive);
-  const [domHeld, setDomHeld] = useState(() => readDomOptHeld());
-  const [navBusy, setNavBusy] = useState(() => readSelectionNavBusy());
-  const [suppressed, setSuppressed] = useState(() => readOptHintsSuppressed());
-  const [viewerOpen, setViewerOpen] = useState(() => readViewerOpen());
-  // Observe DOM latch + navigation busy markers. Page-world e2e sets the Opt
-  // attribute; selection and Diff navigation stamp their own busy attributes.
-  // MutationObserver + cheap interval; not per-frame rAF (many instances).
-  useLayoutEffect(() => {
-    let alive = true;
-    const sync = () => {
-      if (!alive) return;
-      const nextHeld = readDomOptHeld();
-      const nextBusy = readSelectionNavBusy();
-      const nextSuppressed = readOptHintsSuppressed();
-      const nextViewer = readViewerOpen();
-      setDomHeld((prev) => (prev === nextHeld ? prev : nextHeld));
-      setNavBusy((prev) => (prev === nextBusy ? prev : nextBusy));
-      setSuppressed((prev) => (prev === nextSuppressed ? prev : nextSuppressed));
-      setViewerOpen((prev) => (prev === nextViewer ? prev : nextViewer));
-    };
-    sync();
-    let mo: MutationObserver | null = null;
-    try {
-      mo = new MutationObserver(sync);
-      mo.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: [
-          'data-prp-opt-held',
-          'data-prp-diff-nav-active',
-          FULLSCREEN_VIEWER_OPEN_ATTR,
-          'class',
-          SELECTION_NAV_BUSY_ATTR,
-          OPT_HINTS_SUPPRESSED_ATTR,
-        ],
-      });
-      if (document.body) {
-        mo.observe(document.body, {
-          attributes: true,
-          attributeFilter: ['class'],
-        });
-      }
-    } catch {
-      /* ignore */
-    }
-    const iv = window.setInterval(sync, 80);
-    return () => {
-      alive = false;
-      mo?.disconnect();
-      window.clearInterval(iv);
-    };
-  }, []);
+  const {
+    held: domHeld,
+    busy: navBusy,
+    suppressed,
+    viewerOpen,
+  } = useSyncExternalStore(
+    subscribeDomHintState,
+    getDomHintState,
+    getServerDomHintState
+  );
   const show =
     showProp !== undefined
       ? Boolean(showProp) && !navBusy
@@ -265,8 +330,10 @@ export function ShortcutHint({
         top = cy;
         left = hostRect.right + gap;
       }
-      setCoords(
-        clampTipCoords(next, { top, left }, tipW, tipH, viewportBounds())
+      const c = clampTipCoords(next, { top, left }, tipW, tipH, viewportBounds());
+      // Same coords → keep state identity (rAF loop re-measures ~24 frames).
+      setCoords((prev) =>
+        prev && prev.top === c.top && prev.left === c.left ? prev : c
       );
     };
 

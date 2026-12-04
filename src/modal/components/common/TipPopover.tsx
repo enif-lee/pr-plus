@@ -8,6 +8,20 @@ export type TipPlacement = 'top' | 'bottom' | 'left' | 'right';
 type Coords = { top: number; left: number };
 
 /**
+ * Portal root for tips. Cached: `.prp-overlay` sits at the end of <body>, so an
+ * uncached `querySelector` walked the whole GitHub page on every tip render
+ * (hundreds of tips per panel switch).
+ */
+let cachedOverlay: HTMLElement | null = null;
+function tipPortalRoot(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!cachedOverlay || !cachedOverlay.isConnected) {
+    cachedOverlay = document.querySelector('.prp-overlay') as HTMLElement | null;
+  }
+  return cachedOverlay || document.body;
+}
+
+/**
  * Hover/focus tip popover.
  *
  * Portaled into `.prp-overlay` (or `document.body`) with `position: fixed` so
@@ -30,6 +44,15 @@ export function TipPopover({
   const tipRef = useRef<HTMLSpanElement | null>(null);
   const preferredRef = useRef<TipPlacement>(preferredPlacement || 'top');
   const [open, setOpen] = useState(false);
+  /**
+   * Portal node exists only while open + fade-out (`lingering`). Hundreds of
+   * tips per panel used to keep ~1k hidden portal spans in the overlay, all
+   * restyled/laid out. Fade-in on mount comes from CSS `@starting-style`.
+   */
+  const [lingering, setLingering] = useState(false);
+  const openRef = useRef(false);
+  openRef.current = open;
+  const mounted = open || lingering;
   const [placement, setPlacement] = useState<TipPlacement>(
     preferredPlacement || 'top'
   );
@@ -118,7 +141,12 @@ export function TipPopover({
     }
 
     const show = () => setOpen(true);
-    const hide = () => setOpen(false);
+    // Keep the same portal node through the fade-out: lingering flips in the
+    // same batch as the close, so the visible node is never unmounted first.
+    const hide = () => {
+      if (openRef.current) setLingering(true);
+      setOpen(false);
+    };
     const onFocusOut = (e: FocusEvent) => {
       const next = e.relatedTarget as Node | null;
       if (next && host.contains(next)) return;
@@ -136,6 +164,17 @@ export function TipPopover({
       host.removeEventListener('focusout', onFocusOut);
     };
   }, [getHost, hasContent, preferredPlacement]);
+
+  useEffect(() => {
+    if (open) {
+      setLingering(false);
+      return undefined;
+    }
+    if (!lingering) return undefined;
+    // Unmount after the CSS fade-out (opacity 120ms / transform 140ms).
+    const t = window.setTimeout(() => setLingering(false), 160);
+    return () => window.clearTimeout(t);
+  }, [open, lingering]);
 
   useLayoutEffect(() => {
     if (!open || !hasContent) return undefined;
@@ -157,19 +196,17 @@ export function TipPopover({
 
   if (!hasContent) return null;
 
-  const portalRoot =
-    (typeof document !== 'undefined' &&
-      (document.querySelector('.prp-overlay') as HTMLElement | null)) ||
-    (typeof document !== 'undefined' ? document.body : null);
+  const portalRoot = mounted ? tipPortalRoot() : null;
+  const visible = open;
 
   const tipNode = (
     <span
       ref={tipRef}
       className={`prp-portal prp-tip-pop prp-tip-pop--portal prp-tip-pop--${placement}${
-        open ? ' prp-tip-pop--visible' : ''
+        visible ? ' prp-tip-pop--visible' : ''
       }`}
       data-placement={placement}
-      data-open={open ? '1' : '0'}
+      data-open={visible ? '1' : '0'}
       role="tooltip"
       style={{
         top: coords.top,
@@ -189,7 +226,7 @@ export function TipPopover({
     <>
       {/* Zero-size marker so we can find the host (parent) element */}
       <span ref={anchorRef} className="prp-tip-anchor" aria-hidden="true" />
-      {portalRoot ? createPortal(tipNode, portalRoot) : tipNode}
+      {!mounted ? null : portalRoot ? createPortal(tipNode, portalRoot) : tipNode}
     </>
   );
 }

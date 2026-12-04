@@ -1,34 +1,16 @@
 import React, {
   useLayoutEffect,
-  useEffect,
   useMemo,
-  useCallback,
   useRef,
-  useState,
   memo,
 } from 'react';
 import {
   ROW_HEIGHT,
-  COMMENT_ROW_HEIGHT_COLLAPSED,
-  averageRowHeight,
-  rowHeightFor,
-  rowOffsets,
-  diffRowMeasureKey,
   measureLaidOutBoxHeight,
   highlightCode,
   escapeHtml,
-  clearHighlightCodeCache,
 } from '@common/utils';
 import { useModalStore } from '../../store/modal-store';
-import {
-  ensureHljsLanguageForPath,
-  onHljsLanguagesChanged,
-  prefetchHljsLanguages,
-} from '@lib/hljs-lazy';
-import {
-  adjustScrollTopForOffsetChange,
-  calculateVisibleRange,
-} from '@lib/virtual-range';
 import {
   isSelectableDiffRow,
   isOptHeldForPointerDrag,
@@ -43,26 +25,13 @@ import {
   FILE_FOLD_SHORTCUT,
   TOGGLE_VIEWED_SHORTCUT,
 } from '@lib/shortcut-policy';
-import {
-  stickyFileHeaderForScroll,
-  resolveStickyFileHeaderLayout,
-  rowTopY,
-  diffFileFocusPath,
-  fileRowRangesByPath,
-  focusedFileOutlineRect,
-} from '@lib/diff-rows';
+import { diffFileFocusPath, fileRowRangesByPath, focusedFileOutlineRect } from '@lib/diff-rows';
 import {
   markSearchInText,
   markSearchInHtml,
   resolveActiveMarkStart,
 } from '@lib/search-index';
-import {
-  diffLineExpandKey,
-  isDiffLineExpandable,
-  expandedCodeLineHeight,
-  toggleExpandKey,
-  capExpandedLineHeight,
-} from '@lib/line-expand';
+import { capExpandedLineHeight } from '@lib/line-expand';
 import { IconDisclosure } from '@common/icons';
 import { useT } from '@lib/locale-context';
 import { isMarkdownPath } from '@lib/markdown-preview';
@@ -70,10 +39,6 @@ import {
   applySplitIntraLineHtml,
   applyUnifiedIntraLineHtml,
 } from '@lib/intra-line-diff';
-import { FloatingScrollbar } from '../../components/common/FloatingScrollbar';
-import { ImageViewer } from '@common/ImageViewer';
-import { InlineThread } from './InlineThread';
-import { SelectionCommentBar } from './SelectionCommentBar';
 import { HunkExpandControls } from './HunkExpandControls';
 import './CodeCell.css';
 import './DiffActiveRow.css';
@@ -1127,7 +1092,8 @@ export function DiffVirtualRowShell({
       clearTimeout(t);
       ro.disconnect();
     };
-  }, [measureKey, onHeight, children]);
+  // No `children` dep: the ResizeObserver reports content-driven height changes.
+  }, [measureKey, onHeight]);
 
   return (
     <div

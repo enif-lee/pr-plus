@@ -298,23 +298,6 @@ export function resolvePrModalOptAction(opts: {
   return null;
 }
 
-/**
- * Opt-hold slots for UI hints (button popovers).
- */
-export function buildPrModalOptHoldSlots(opts: { isMac?: boolean } = {}) {
-  const isMac = opts.isMac !== false;
-  return PR_MODAL_OPT_ACTIONS.map((d) => ({
-    id: d.id,
-    title: d.title,
-    label: isMac ? d.labelMac : d.labelWin,
-    key: d.key,
-    action: d.action,
-    payload: (d as any).payload || {},
-    section: d.section,
-    shift: Boolean(d.shift),
-  }));
-}
-
 /** Palette command id → opt chord string (former mod → opt). */
 export function optShortcutForCommandId(commandId: string): string | null {
   const map: Record<string, string> = {

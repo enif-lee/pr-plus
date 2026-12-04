@@ -47,39 +47,6 @@ export function parseViewedPathsFromGraphql(data: any): string[] {
   return paths;
 }
 
-/** Merge server viewed paths with a local Set (server wins on conflict when provided). */
-export function mergeViewedPathSets(
-  local: Iterable<string> | null | undefined,
-  server: Iterable<string> | null | undefined,
-  opts: { preferServer?: boolean } = {}
-): Set<string> {
-  const preferServer = opts.preferServer !== false;
-  const out = new Set<string>();
-  if (preferServer) {
-    for (const p of server || []) {
-      const s = String(p || '').trim();
-      if (s) out.add(s);
-    }
-    // Keep local-only paths that server did not yet list (optimistic) only when
-    // server payload was empty/unknown — caller passes empty server to keep local.
-    if (!server || (Array.isArray(server) && server.length === 0 && !(server instanceof Set))) {
-      // empty array means "server said none viewed"
-      return out;
-    }
-    if (server instanceof Set && server.size === 0) return out;
-    return out;
-  }
-  for (const p of local || []) {
-    const s = String(p || '').trim();
-    if (s) out.add(s);
-  }
-  for (const p of server || []) {
-    const s = String(p || '').trim();
-    if (s) out.add(s);
-  }
-  return out;
-}
-
 /**
  * After a mark/unmark, apply optimistic result to a Set.
  */
