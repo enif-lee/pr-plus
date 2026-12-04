@@ -240,6 +240,12 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     case 'toggleReviewFilterPending':
       applyReviewFilterToggle('pending');
       break;
+    case 'toggleFileUnreadOnly':
+      d.toggleFileUnreadOnly?.();
+      break;
+    case 'toggleFileCommentedOnly':
+      d.toggleFileCommentedOnly?.();
+      break;
     case 'moveSelectionUp':
       applySelectionKeyboardMove(-1, false);
       break;

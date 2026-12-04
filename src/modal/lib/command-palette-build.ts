@@ -174,6 +174,22 @@ export function buildDiffPaletteCommands(): any[] {
       action: 'toggleReviewFilterPending',
     },
     {
+      id: 'filter-unread-files',
+      title: 'Toggle unread files filter',
+      section: 'Diff',
+      keywords: ['filter', 'unread', 'viewed', 'file'],
+      shortcut: optShortcutForCommandId('filter-unread-files') || 'opt+n',
+      action: 'toggleFileUnreadOnly',
+    },
+    {
+      id: 'filter-commented-files',
+      title: 'Toggle commented files filter',
+      section: 'Diff',
+      keywords: ['filter', 'commented', 'file'],
+      shortcut: optShortcutForCommandId('filter-commented-files') || 'opt+m',
+      action: 'toggleFileCommentedOnly',
+    },
+    {
       id: 'diff-goto',
       title: 'Goto file / line…',
       section: 'Diff',

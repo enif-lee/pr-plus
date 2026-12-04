@@ -14,6 +14,8 @@ import { filterFilesByQuery, isPathViewed } from '@lib/review-threads';
 import { isPathCollapsed } from '@lib/collapse';
 import { IconDisclosure } from '@common/icons';
 import { TipPopover } from '@common/TipPopover';
+import { ShortcutHint } from '@common/ShortcutHint';
+import { FILE_LIST_FILTER_SHORTCUT } from '@lib/shortcut-policy-constants';
 import { StepNav } from '@common/StepNav';
 import {
   activeFileNavIndex,
@@ -213,6 +215,14 @@ function FolderFileTreeImpl(props: any) {
       : isMac
         ? '⌥⇧]'
         : 'Alt+Shift+]';
+  const fileFilterKbd = {
+    unread: isMac
+      ? FILE_LIST_FILTER_SHORTCUT.unread.labelMac
+      : FILE_LIST_FILTER_SHORTCUT.unread.labelWin,
+    commented: isMac
+      ? FILE_LIST_FILTER_SHORTCUT.commented.labelMac
+      : FILE_LIST_FILTER_SHORTCUT.commented.labelWin,
+  };
 
   const [selectedExtsLocal, setSelectedExtsLocal] = useState(() => new Set<string>());
   const [unreadOnlyLocal, setUnreadOnlyLocal] = useState(false);
@@ -353,11 +363,11 @@ function FolderFileTreeImpl(props: any) {
         >
           <button
             type="button"
-            className={
+            className={`${
               unreadOnly
                 ? 'prp-filetree__ext prp-filetree__ext--on'
                 : 'prp-filetree__ext'
-            }
+            } prp-opt-hint-host`}
             aria-pressed={unreadOnly}
             title={
               unreadOnly
@@ -366,15 +376,16 @@ function FolderFileTreeImpl(props: any) {
             }
             onClick={() => setUnreadOnly((v: boolean) => !v)}
           >
+            <ShortcutHint label={fileFilterKbd.unread} preferredPlacement="bottom" />
             Unread
           </button>
           <button
             type="button"
-            className={
+            className={`${
               commentedOnly
                 ? 'prp-filetree__ext prp-filetree__ext--on'
                 : 'prp-filetree__ext'
-            }
+            } prp-opt-hint-host`}
             aria-pressed={commentedOnly}
             title={
               commentedOnly
@@ -383,6 +394,7 @@ function FolderFileTreeImpl(props: any) {
             }
             onClick={() => setCommentedOnly((v: boolean) => !v)}
           >
+            <ShortcutHint label={fileFilterKbd.commented} preferredPlacement="bottom" />
             Commented
           </button>
           {extOptions.map((ext) => {

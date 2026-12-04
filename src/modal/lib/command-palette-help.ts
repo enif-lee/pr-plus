@@ -226,6 +226,16 @@ export function listRequiredPaletteShortcutCoverage(
         action: 'toggleReviewFilterPending',
       },
       {
+        id: 'filter-unread-files',
+        shortcut: 'opt+n',
+        action: 'toggleFileUnreadOnly',
+      },
+      {
+        id: 'filter-commented-files',
+        shortcut: 'opt+m',
+        action: 'toggleFileCommentedOnly',
+      },
+      {
         id: 'diff-goto',
         shortcut: 'opt+g',
         action: 'openDiffGoto',

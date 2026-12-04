@@ -7,6 +7,7 @@ import {
   DIFF_PAGE_SCROLL_SHORTCUT,
   DISCARD_PENDING_SHORTCUT,
   FILE_FOLD_SHORTCUT,
+  FILE_LIST_FILTER_SHORTCUT,
   FILE_NAV_SHORTCUT,
   REVIEW_FILTER_SHORTCUT,
   TOGGLE_DIFF_MODE_SHORTCUT,
@@ -486,6 +487,15 @@ export function resolveModalShortcutAction(opts: any = {}) {
     if (key === 'u') return REVIEW_FILTER_SHORTCUT.unresolved.action;
     if (key === 'r') return REVIEW_FILTER_SHORTCUT.resolved.action;
     return REVIEW_FILTER_SHORTCUT.pending.action;
+  }
+
+  // ⌥N / ⌥M: toggle Diff file list filters (unread / commented files)
+  if (alt && !mod && !ctrl && !shift && (key === 'n' || key === 'm')) {
+    if (opts.editableTarget) return null;
+    if (layout !== 'diff') return null;
+    return key === 'n'
+      ? FILE_LIST_FILTER_SHORTCUT.unread.action
+      : FILE_LIST_FILTER_SHORTCUT.commented.action;
   }
 
   // ⌥[ / ⌥] / ⌥1–9: stack path or list-adjacent PR navigation (modal/sheet)

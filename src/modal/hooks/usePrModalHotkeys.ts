@@ -1843,6 +1843,12 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
             act.applyReviewFilterToggle?.('pending');
           }
           break;
+        case 'toggleFileUnreadOnly':
+          if (ui.layoutMode === LAYOUT_DIFF) act.toggleFileUnreadOnly?.();
+          break;
+        case 'toggleFileCommentedOnly':
+          if (ui.layoutMode === LAYOUT_DIFF) act.toggleFileCommentedOnly?.();
+          break;
         case 'moveSelectionUp':
           if (ui.layoutMode === LAYOUT_DIFF) {
             // Prefer live re-entry latch before rAF-coalesced line move

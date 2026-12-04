@@ -3014,6 +3014,8 @@ export function PrModalApp({
         focusCommentBox,
         collapseActiveFile: () => setActiveFileCollapse(true),
         expandActiveFile: () => setActiveFileCollapse(false),
+        toggleFileUnreadOnly: () => setFileUnreadOnly((v) => !v),
+        toggleFileCommentedOnly: () => setFileCommentedOnly((v) => !v),
         // Fold / context-thread cases use setActiveFileCollapse + runContextThreadAction
         stepNavPrev: () => {
           if (useModalStore.getState().searchOpen) navSearch(-1);
@@ -3106,8 +3108,6 @@ export function PrModalApp({
           requestAnimationFrame(() => panel.querySelector<HTMLElement>('.prp-filetree__search-input')?.focus());
         }, ['find', 'file', 'path']);
       }
-      add('filter-unread-files', 'Diff', () => setFileUnreadOnly((v) => !v), ['unread', 'viewed', 'file']);
-      add('filter-commented-files', 'Diff', () => setFileCommentedOnly((v) => !v), ['commented', 'file']);
       const ext = [...new Set([...listFileExtensions(reviewScopedFiles, { max: 10 }), ...fileExtFilter])];
       if (ext.length) {
         add('filter-file-extension', 'Diff', () => {
@@ -3908,6 +3908,8 @@ export function PrModalApp({
   };
   actionsRef.current = {
     onClose: requestClose,
+    toggleFileUnreadOnly: () => setFileUnreadOnly((v) => !v),
+    toggleFileCommentedOnly: () => setFileCommentedOnly((v) => !v),
     dismissPaletteLayer: () => {
       if (paletteHelpOpen) setPaletteHelpOpen(false);
       else setPaletteOpen(false);

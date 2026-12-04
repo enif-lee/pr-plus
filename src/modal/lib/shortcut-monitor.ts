@@ -15,6 +15,7 @@ import {
   TOGGLE_VIEWED_SHORTCUT,
   FILE_FOLD_SHORTCUT,
   REVIEW_FILTER_SHORTCUT,
+  FILE_LIST_FILTER_SHORTCUT,
 } from './shortcut-policy';
 import { PR_MODAL_OPT_ACTIONS } from './command-palette';
 import { formatMessage } from './i18n';
@@ -211,6 +212,16 @@ export const SHORTCUT_MONITOR_CATALOG: Record<string, ShortcutMonitorEntry> = {
     title: 'Filter pending',
     labelMac: REVIEW_FILTER_SHORTCUT.pending.labelMac,
     labelWin: REVIEW_FILTER_SHORTCUT.pending.labelWin,
+  },
+  toggleFileUnreadOnly: {
+    title: 'Filter unread files',
+    labelMac: FILE_LIST_FILTER_SHORTCUT.unread.labelMac,
+    labelWin: FILE_LIST_FILTER_SHORTCUT.unread.labelWin,
+  },
+  toggleFileCommentedOnly: {
+    title: 'Filter commented files',
+    labelMac: FILE_LIST_FILTER_SHORTCUT.commented.labelMac,
+    labelWin: FILE_LIST_FILTER_SHORTCUT.commented.labelWin,
   },
   moveSelectionUp: {
     title: 'Move selection up',
@@ -442,6 +453,8 @@ function monitorTitleKeyForAction(actionId: string): string {
     toggle_review_filter_unresolved: 'monitor_filter_unresolved',
     toggle_review_filter_resolved: 'monitor_filter_resolved',
     toggle_review_filter_pending: 'monitor_filter_pending',
+    toggle_file_unread_only: 'palette_cmd_filter_unread_files',
+    toggle_file_commented_only: 'palette_cmd_filter_commented_files',
   };
   if (aliases[snake]) return aliases[snake];
   return `monitor_${snake}`;

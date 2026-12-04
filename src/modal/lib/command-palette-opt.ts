@@ -338,6 +338,8 @@ export function optShortcutForCommandId(commandId: string): string | null {
     'diff-filter-unresolved': 'opt+u',
     'diff-filter-resolved': 'opt+r',
     'diff-filter-pending': 'opt+p',
+    'filter-unread-files': 'opt+n',
+    'filter-commented-files': 'opt+m',
     'diff-goto': 'opt+g',
     'diff-hide-whitespace': 'opt+shift+h',
     'diff-toggle-mode': 'opt+shift+\\',

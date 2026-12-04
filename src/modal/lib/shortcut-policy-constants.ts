@@ -252,6 +252,29 @@ export const REVIEW_FILTER_SHORTCUT = {
 } as const;
 
 /**
+ * Diff file list filters (file tree chips): ⌥N unread (not viewed) files,
+ * ⌥M files with review comments. Each press toggles the filter.
+ */
+export const FILE_LIST_FILTER_SHORTCUT = {
+  unread: {
+    key: 'n',
+    code: 'KeyN',
+    action: 'toggleFileUnreadOnly' as const,
+    chord: 'opt+n',
+    labelMac: '⌥N',
+    labelWin: 'Alt+N',
+  },
+  commented: {
+    key: 'm',
+    code: 'KeyM',
+    action: 'toggleFileCommentedOnly' as const,
+    chord: 'opt+m',
+    labelMac: '⌥M',
+    labelWin: 'Alt+M',
+  },
+} as const;
+
+/**
  * Focused comment / review-thread **action chrome** (copy · link · quote ·
  * hide · edit · delete · reactions). Active with contextThreadActive and not
  * typing in a composer.
