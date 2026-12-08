@@ -16,11 +16,11 @@ import {
   rowOffsets,
   diffRowMeasureKey,
   highlightCode,
-  clearHighlightCodeCache,
 } from '@common/utils';
 import { useModalStore } from '../../store/modal-store';
 import {
   ensureHljsLanguageForPath,
+  getHljsLoadedEpoch,
   onHljsLanguagesChanged,
   prefetchHljsLanguages,
 } from '@lib/hljs-lazy';
@@ -499,7 +499,7 @@ function VirtualDiffImpl(props: any) {
    * Bumped when a lazy hljs grammar finishes loading so visible lines re-highlight.
    * Included in DiffLineRow keys via render path (parent re-render is enough).
    */
-  const [hljsEpoch, setHljsEpoch] = useState(0);
+  const [hljsEpoch, setHljsEpoch] = useState(() => getHljsLoadedEpoch());
   const [mdViewer, setMdViewer] = useState<{
     path: string;
     status: string;
@@ -514,10 +514,12 @@ function VirtualDiffImpl(props: any) {
     setMdViewer({ path: p, status: String(row?.status || 'modified') });
   }, []);
   useLayoutEffect(() => {
-    return onHljsLanguagesChanged(() => {
-      clearHighlightCodeCache();
-      setHljsEpoch((n) => n + 1);
+    const off = onHljsLanguagesChanged(() => {
+      setHljsEpoch((n) => Math.max(n + 1, getHljsLoadedEpoch()));
     });
+    const cur = getHljsLoadedEpoch();
+    setHljsEpoch((n) => (cur > n ? cur : n));
+    return off;
   }, []);
 
   // Prefetch grammars for every path in the current diff (deduped inside helper).

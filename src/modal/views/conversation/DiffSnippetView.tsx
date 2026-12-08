@@ -1,20 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { clearHighlightCodeCache, highlightCode } from '@common/utils';
+import { highlightCode } from '@common/utils';
 import { useT } from '@lib/locale-context';
-import { ensureHljsLanguageForPath, onHljsLanguagesChanged } from '@lib/hljs-lazy';
+import {
+  ensureHljsLanguageForPath,
+  getHljsLoadedEpoch,
+  onHljsLanguagesChanged,
+} from '@lib/hljs-lazy';
 import './DiffSnippetView.css';
 
 /** Code context under conversation items — hljs when path known. */
 export function DiffSnippetView({ snippet, filePath }: any) {
   const t = useT();
   const path = filePath || snippet?.path || snippet?.filePath || '';
-  const [hljsEpoch, setHljsEpoch] = useState(0);
+  const [hljsEpoch, setHljsEpoch] = useState(() => getHljsLoadedEpoch());
   useEffect(() => {
     if (path) void ensureHljsLanguageForPath(path);
-    return onHljsLanguagesChanged(() => {
-      clearHighlightCodeCache();
-      setHljsEpoch((n) => n + 1);
+    const off = onHljsLanguagesChanged(() => {
+      setHljsEpoch((n) => Math.max(n + 1, getHljsLoadedEpoch()));
     });
+    const cur = getHljsLoadedEpoch();
+    setHljsEpoch((n) => (cur > n ? cur : n));
+    return off;
   }, [path]);
 
   if (!snippet?.lines?.length) return null;

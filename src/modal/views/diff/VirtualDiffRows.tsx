@@ -546,6 +546,7 @@ type DiffCodeLineBodyProps = {
   activeHitForMarks: any;
   occ: number;
   useSyntax: boolean;
+  hljsEpoch: number;
   onExpandGap: any;
   expandBusyKey: any;
 };
@@ -566,6 +567,7 @@ export const DiffCodeLineBody = memo(function DiffCodeLineBody({
   activeHitForMarks,
   occ,
   useSyntax,
+  hljsEpoch: _hljsEpoch,
   onExpandGap,
   expandBusyKey,
 }: DiffCodeLineBodyProps) {
@@ -747,7 +749,7 @@ export const DiffCodeLine = memo(function DiffCodeLine({
   onExpandGap,
   expandBusyKey,
   useSyntax,
-  hljsEpoch: _hljsEpoch,
+  hljsEpoch,
   selectionIsland = null,
   rowHeight = ROW_HEIGHT,
   lineExpanded = false,
@@ -1025,6 +1027,7 @@ export const DiffCodeLine = memo(function DiffCodeLine({
         activeHitForMarks={activeHitForMarks}
         occ={occ}
         useSyntax={useSyntax}
+        hljsEpoch={hljsEpoch}
         onExpandGap={onExpandGap}
         expandBusyKey={expandBusyKey}
       />

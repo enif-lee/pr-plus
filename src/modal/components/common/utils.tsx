@@ -1,5 +1,5 @@
 import { languageFromPath } from '../../lib/diff-rows';
-import { ensureHljsLanguage } from '../../lib/hljs-lazy';
+import { ensureHljsLanguage, onHljsLanguagesChanged } from '../../lib/hljs-lazy';
 import {
   enhanceMarkdownHtml,
   isGithubVideoAttachmentUrl,
@@ -404,25 +404,23 @@ export function highlightCode(
       highlightCache.set(cacheKey, cached);
       return cached;
     }
-    let html: string;
     if (langKey && eng.getLanguage?.(langKey)) {
-      html = eng.highlight(text, { language: langKey, ignoreIllegals: true }).value;
-    } else {
-      // Grammar still loading or unknown: plain escape (no highlightAuto —
-      // auto needs many langs resident; we load on demand instead).
-      html = escapeHtml(text);
-    }
-    if (highlightCache.size >= HIGHLIGHT_CACHE_MAX) {
-      // Drop oldest ~12.5%
-      const drop = Math.ceil(HIGHLIGHT_CACHE_MAX / 8);
-      let i = 0;
-      for (const k of highlightCache.keys()) {
-        highlightCache.delete(k);
-        if (++i >= drop) break;
+      const html = eng.highlight(text, { language: langKey, ignoreIllegals: true }).value;
+      if (highlightCache.size >= HIGHLIGHT_CACHE_MAX) {
+        // Drop oldest ~12.5%
+        const drop = Math.ceil(HIGHLIGHT_CACHE_MAX / 8);
+        let i = 0;
+        for (const k of highlightCache.keys()) {
+          highlightCache.delete(k);
+          if (++i >= drop) break;
+        }
       }
+      highlightCache.set(cacheKey, html);
+      return html;
     }
-    highlightCache.set(cacheKey, html);
-    return html;
+    // Grammar still loading or unknown: return plain escape without caching so
+    // an unmounted listener window can never poison highlightCache with plain HTML.
+    return escapeHtml(text);
   } catch {
     return escapeHtml(text);
   }
@@ -465,6 +463,30 @@ export function configureMarkedCodeHighlight(mdEngine?: any): boolean {
   });
   return true;
 }
+
+/**
+ * Reverse map of hljs subLanguage dependencies: when a subLanguage registers
+ * after its host language was already cached (e.g. `xml` for JSX inside
+ * `typescript`/`javascript`, or `css`/`javascript` inside `xml`), invalidate
+ * only the affected host language entries instead of wiping the whole cache.
+ */
+const SUB_LANGUAGE_PARENTS: Record<string, readonly string[]> = {
+  xml: ['javascript', 'typescript', 'markdown'],
+  css: ['xml', 'javascript', 'typescript'],
+  javascript: ['xml'],
+  bash: ['dockerfile'],
+  graphql: ['javascript', 'typescript'],
+  markdown: ['dart'],
+  ruby: ['yaml'],
+};
+
+onHljsLanguagesChanged((loadedId) => {
+  const parents = SUB_LANGUAGE_PARENTS[loadedId];
+  if (!parents) return;
+  for (const parent of parents) {
+    clearHighlightCodeCacheForLang(parent);
+  }
+});
 
 /** Drop cache entries for one language after its grammar loads (or clear all). */
 export function clearHighlightCodeCacheForLang(lang: unknown) {

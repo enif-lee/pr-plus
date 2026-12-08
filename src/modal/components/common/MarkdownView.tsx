@@ -14,11 +14,11 @@ import {
   expandEmojiShortcodes,
 } from '@lib/markdown-composer';
 import { markSearchInHtml } from '@lib/search-index';
-import { onHljsLanguagesChanged } from '@lib/hljs-lazy';
+import { getHljsLoadedEpoch, onHljsLanguagesChanged } from '@lib/hljs-lazy';
 import { MermaidBlock } from './MermaidBlock';
 import { SuggestionBlock } from './SuggestionBlock';
 import { ImageViewer } from './ImageViewer';
-import { clearHighlightCodeCache, renderMdHtml } from './utils';
+import { renderMdHtml } from './utils';
 import {
   rewriteMarkdownMediaHtml,
   stampMarkdownAlignAttrs,
@@ -168,17 +168,19 @@ function MarkdownViewImpl({
 }: any) {
   const raw = source == null || source === '' ? '_No content_' : String(source);
   /** Re-render fenced blocks when a lazy grammar finishes loading */
-  const [hljsEpoch, setHljsEpoch] = useState(0);
+  const [hljsEpoch, setHljsEpoch] = useState(() => getHljsLoadedEpoch());
   const [imageViewer, setImageViewer] = useState<{
     src: string;
     alt: string;
   } | null>(null);
 
   useEffect(() => {
-    return onHljsLanguagesChanged(() => {
-      clearHighlightCodeCache();
-      setHljsEpoch((n) => n + 1);
+    const off = onHljsLanguagesChanged(() => {
+      setHljsEpoch((n) => Math.max(n + 1, getHljsLoadedEpoch()));
     });
+    const cur = getHljsLoadedEpoch();
+    setHljsEpoch((n) => (cur > n ? cur : n));
+    return off;
   }, []);
 
   const openImageFromEvent = useCallback((e: React.MouseEvent | React.KeyboardEvent) => {

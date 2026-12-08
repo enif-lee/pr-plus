@@ -2,7 +2,9 @@
  * Structural + pure analysis of Diff syntax-highlight pipeline.
  * Documents failure modes for intermittent plain (no-token) code paint.
  */
+import React, { act } from 'react';
 import { describe, expect, test } from '@rstest/core';
+import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +20,7 @@ import {
   escapeHtml,
   highlightCodeCacheSize,
 } from '../src/modal/components/common/utils';
+import { DiffCodeLine } from '../src/modal/views/diff/VirtualDiffRows';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -81,23 +84,28 @@ describe('highlightCode cold path without registered grammar', () => {
     }
   });
 
-  test('with engine but unregistered language: plain escape + same cache key risk', () => {
+  test('with engine but unregistered language: plain escape without poisoning cache', () => {
     const prev = (globalThis as any).hljs;
     clearHighlightCodeCache();
+    let registered = false;
     (globalThis as any).hljs = {
-      getLanguage: () => undefined,
+      getLanguage: (id: string) => (registered && id === 'python' ? {} : undefined),
       registerLanguage: () => {},
-      highlight: () => {
-        throw new Error('should not highlight without language');
+      highlight: (text: string, opts: { language: string }) => {
+        expect(opts.language).toBe('python');
+        return { value: `<span class="hljs-keyword">${escapeHtml(text)}</span>` };
       },
     };
     try {
       const html = highlightCode('x = 1', 'mod.py');
       expect(html).toBe(escapeHtml('x = 1'));
-      // Cached under language key even when plain — load must clear cache
-      expect(highlightCodeCacheSize()).toBeGreaterThanOrEqual(1);
-      // Second call still plain while language missing
-      expect(highlightCode('x = 1', 'mod.py')).toBe(escapeHtml('x = 1'));
+      // Unregistered plain fallback must NOT enter highlightCache
+      expect(highlightCodeCacheSize()).toBe(0);
+      // Once grammar registers, highlight succeeds even without clearHighlightCodeCache()
+      registered = true;
+      const highlighted = highlightCode('x = 1', 'mod.py');
+      expect(highlighted).toContain('hljs-keyword');
+      expect(highlightCodeCacheSize()).toBe(1);
     } finally {
       (globalThis as any).hljs = prev;
       clearHighlightCodeCache();
@@ -127,38 +135,119 @@ describe('highlightCode cold path without registered grammar', () => {
 });
 
 describe('VirtualDiff re-paint wiring (source)', () => {
-  test('VirtualDiff clears highlight cache and bumps epoch on language load', () => {
+  test('VirtualDiff bumps epoch on language load without wiping cached languages', () => {
     const src = read('src/modal/views/diff/VirtualDiff.tsx');
     expect(src).toMatch(/onHljsLanguagesChanged/);
-    expect(src).toMatch(/clearHighlightCodeCache\s*\(\s*\)/);
+    expect(src).not.toMatch(/clearHighlightCodeCache\s*\(\s*\)/);
     expect(src).toMatch(/setHljsEpoch/);
     expect(src).toMatch(/prefetchHljsLanguages/);
     expect(src).toMatch(/ensureHljsLanguageForPath/);
     expect(src).toMatch(/hljsEpoch=\{hljsEpoch\}/);
   });
 
-  test('GAP: DiffCodeLine receives hljsEpoch but does not pass it to DiffCodeLineBody', () => {
-    /**
-     * This is the intermittent paint bug: DiffCodeLineBody is React.memo'd
-     * without hljsEpoch in props, so when grammar finishes loading the shell
-     * re-renders but the body keeps stale plain HTML.
-     */
+  test('DiffCodeLine passes hljsEpoch through to memoized DiffCodeLineBody', () => {
     const src = read('src/modal/views/diff/VirtualDiffRows.tsx');
-    // Shell takes epoch (often renamed to unused _hljsEpoch)
-    expect(src).toMatch(/hljsEpoch:\s*_hljsEpoch|hljsEpoch:\s*hljsEpoch/);
-    expect(src).toMatch(/hljsEpoch:\s*_hljsEpoch/);
-    // Body props type has no hljsEpoch
     const bodyProps = src.match(
       /type DiffCodeLineBodyProps = \{[\s\S]*?\n\};/
     )?.[0];
     expect(bodyProps).toBeTruthy();
-    expect(bodyProps).not.toMatch(/hljsEpoch/);
-    // Body render call does not pass epoch
-    expect(src).toMatch(
-      /<DiffCodeLineBody[\s\S]*?useSyntax=\{useSyntax\}[\s\S]*?\/>/
-    );
+    expect(bodyProps).toMatch(/hljsEpoch:\s*number/);
     const bodyCall = src.match(/<DiffCodeLineBody[\s\S]*?\/>/)?.[0] || '';
-    expect(bodyCall).not.toMatch(/hljsEpoch=/);
+    expect(bodyCall).toMatch(/hljsEpoch=\{hljsEpoch\}/);
+  });
+
+  test('DiffCodeLine re-highlights memoized DiffCodeLineBody when hljsEpoch increments', async () => {
+    const dom = new JSDOM('<!doctype html><div id="host"></div>', {
+      pretendToBeVisual: true,
+    });
+    const globals: Record<string, unknown> = {
+      window: dom.window,
+      document: dom.window.document,
+      HTMLElement: dom.window.HTMLElement,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    const prevGlobals = new Map(
+      Object.keys(globals).map((k) => [
+        k,
+        Object.getOwnPropertyDescriptor(globalThis, k),
+      ])
+    );
+    for (const [k, v] of Object.entries(globals)) {
+      Object.defineProperty(globalThis, k, {
+        configurable: true,
+        writable: true,
+        value: v,
+      });
+    }
+    const prevHljs = (globalThis as any).hljs;
+    clearHighlightCodeCache();
+    let registered = false;
+    (globalThis as any).hljs = {
+      getLanguage: (id: string) => (registered && id === 'python' ? {} : undefined),
+      registerLanguage: () => {},
+      highlight: (text: string) => ({
+        value: `<span class="hljs-keyword">${escapeHtml(text)}</span>`,
+      }),
+    };
+    try {
+      const { createRoot } = await import('react-dom/client');
+      const host = dom.window.document.getElementById('host')!;
+      const root = createRoot(host);
+      const row = {
+        kind: 'diff-line',
+        lineType: 'add',
+        rowIndex: 0,
+        filePath: 'src/app.py',
+        oldLine: null,
+        newLine: 1,
+        code: 'import os',
+      };
+      const baseProps = {
+        row,
+        searchRowClass: '',
+        isSearchMatch: false,
+        isActiveHit: false,
+        activeHitForMarks: null,
+        occ: 0,
+        searchQuery: '',
+        selectionOverride: null,
+        selecting: false,
+        onSelectionStart: undefined,
+        onSelectionExtend: undefined,
+        onExpandGap: undefined,
+        expandBusyKey: null,
+        useSyntax: true,
+      };
+      await act(async () => {
+        root.render(
+          React.createElement(DiffCodeLine, { ...baseProps, hljsEpoch: 0 })
+        );
+      });
+      const codeElBefore = host.querySelector('code.prp-code');
+      expect(codeElBefore?.innerHTML).toBe('import os');
+
+      registered = true;
+      await act(async () => {
+        root.render(
+          React.createElement(DiffCodeLine, { ...baseProps, hljsEpoch: 1 })
+        );
+      });
+      const codeElAfter = host.querySelector('code.prp-code');
+      expect(codeElAfter?.innerHTML).toContain('hljs-keyword');
+      expect(codeElAfter?.textContent).toBe('import os');
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      (globalThis as any).hljs = prevHljs;
+      clearHighlightCodeCache();
+      dom.window.close();
+      for (const [k, d] of prevGlobals) {
+        if (d) Object.defineProperty(globalThis, k, d);
+        else Reflect.deleteProperty(globalThis, k);
+      }
+    }
   });
 
   test('highlightCode documents lazy load + plain until grammar ready', () => {

@@ -37,8 +37,15 @@ const LANG_DEPS: Record<string, string[]> = {
 /** lang id → in-flight load promise */
 const loading = new Map<string, Promise<boolean>>();
 
-/** Fired after any language successfully registers (or fails after attempt). */
-const listeners = new Set<() => void>();
+/** Fired after any language successfully registers (passes registered id). */
+const listeners = new Set<(langId: string) => void>();
+
+/** Monotonic counter bumped whenever a grammar registers. */
+let loadedEpoch = 0;
+
+export function getHljsLoadedEpoch(): number {
+  return loadedEpoch;
+}
 
 export function isHljsLanguageId(lang: unknown): boolean {
   if (typeof lang !== 'string') return false;
@@ -74,7 +81,7 @@ export function hljsLanguageUrl(lang: string): string | null {
   return null;
 }
 
-export function onHljsLanguagesChanged(cb: () => void): () => void {
+export function onHljsLanguagesChanged(cb: (langId: string) => void): () => void {
   if (typeof cb !== 'function') return () => {};
   listeners.add(cb);
   return () => {
@@ -82,10 +89,10 @@ export function onHljsLanguagesChanged(cb: () => void): () => void {
   };
 }
 
-function notifyLangsChanged() {
+function notifyLangsChanged(langId: string) {
   for (const cb of listeners) {
     try {
-      cb();
+      cb(langId);
     } catch {
       /* ignore listener errors */
     }
@@ -105,7 +112,8 @@ function registerGrammar(eng: any, id: string, def: any): boolean {
       /* ignore */
     }
   }
-  notifyLangsChanged();
+  loadedEpoch += 1;
+  notifyLangsChanged(id);
   return Boolean(eng.getLanguage?.(id));
 }
 
