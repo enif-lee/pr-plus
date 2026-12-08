@@ -63,7 +63,7 @@ describe('buildNestedFileTree / filesInTreeOrder', () => {
     ]);
   });
 
-  test('dirs-first is unchanged; sibling files still natural-sort', () => {
+  test('files-first ordering; sibling files and dirs still natural-sort', () => {
     const files = [
       { filename: 'src/file10.ts' },
       { filename: 'src/file2.ts' },
@@ -71,9 +71,9 @@ describe('buildNestedFileTree / filesInTreeOrder', () => {
     ];
     const src = buildNestedFileTree(files)[0];
     expect(src.children.map((n: any) => `${n.type}:${n.name}`)).toEqual([
-      'dir:nested',
       'file:file2.ts',
       'file:file10.ts',
+      'dir:nested',
     ]);
   });
 });
@@ -102,10 +102,10 @@ describe('buildNestedFileTree compacts single-child dir chains', () => {
     ];
     const tree = buildNestedFileTree(files);
     expect(tree.map((n: any) => `${n.type}:${n.name}`)).toEqual([
-      'dir:app/io/acme',
       'file:README.md',
+      'dir:app/io/acme',
     ]);
-    const acme = tree[0];
+    const acme = tree[1];
     expect(acme.path).toBe('app/io/acme');
     expect(acme.children.map((n: any) => `${n.type}:${n.name}:${n.path}`)).toEqual([
       'dir:dev/package/to:app/io/acme/dev/package/to',
@@ -142,8 +142,8 @@ describe('buildNestedFileTree compacts single-child dir chains', () => {
       { filename: 'a/sub/one/y.ts' },
     ];
     expect(filesInTreeOrder(files).map((f: any) => f.filename)).toEqual([
-      'a/sub/one/y.ts',
       'a/x.ts',
+      'a/sub/one/y.ts',
       'z/only/deep/f.ts',
     ]);
   });

@@ -105,6 +105,8 @@ import {
 } from '../lib/file-nav-layout';
 import {
   annotateFilesForCollapse,
+  collapseAllPathsInSet,
+  expandAllPathsInSet,
   materializeCollapsedPaths,
   expandPathInCollapsedSet,
   isPathCollapsed,
@@ -1472,7 +1474,7 @@ export function PrModalApp({
 
   /**
    * Files after name/ext/unread/commented filters, then **DFS tree order**
-   * (dirs-first + name sort — same as left file explorer).
+   * (files-first + name sort — same as left file explorer).
    * Review-status multi-filter no longer scopes the file list (threads only).
    * Shared by Diff virtual list, file tree, prev/next file nav, and pathOrder.
    */
@@ -2562,6 +2564,15 @@ export function PrModalApp({
     });
   }
 
+  function onExpandAllDirs() {
+    if (typeof collectDirPaths !== 'function') return;
+    setExpandedDirs(collectDirPaths(fileTree));
+  }
+
+  function onCollapseAllDirs() {
+    setExpandedDirs(new Set());
+  }
+
   function onToggleFileCollapse(path: any) {
     // Materialize defaults first so toggling one path does not open every
     // other binary/huge/generated/viewed file that only collapsed via defaults.
@@ -2578,6 +2589,18 @@ export function PrModalApp({
             else n.add(path);
             return n;
           })()
+    );
+  }
+
+  function onExpandAllFiles() {
+    setCollapsedFiles((prev: any) =>
+      expandAllPathsInSet(prev, displayFiles, annotatedFiles, viewedPaths)
+    );
+  }
+
+  function onCollapseAllFiles() {
+    setCollapsedFiles((prev: any) =>
+      collapseAllPathsInSet(prev, displayFiles, annotatedFiles, viewedPaths)
     );
   }
 
@@ -4611,9 +4634,13 @@ export function PrModalApp({
               fileTree={fileTree}
               expandedDirs={expandedDirs}
               onToggleDir={onToggleDir}
+              onExpandAllDirs={onExpandAllDirs}
+              onCollapseAllDirs={onCollapseAllDirs}
               onSelectFile={onSelectFile}
               collapsedFiles={collapsedFiles}
               onToggleFileCollapse={onToggleFileCollapse}
+              onExpandAllFiles={onExpandAllFiles}
+              onCollapseAllFiles={onCollapseAllFiles}
               fileQuery={undefined /* leaf useFileNavGroup */}
               setFileQuery={setFileQuery}
               ensureAllFiles={ensureAllFiles}

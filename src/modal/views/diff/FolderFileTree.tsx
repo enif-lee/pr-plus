@@ -12,7 +12,7 @@ import {
 } from '@lib/file-tree';
 import { filterFilesByQuery, isPathViewed } from '@lib/review-threads';
 import { isPathCollapsed } from '@lib/collapse';
-import { IconDisclosure } from '@common/icons';
+import { IconDisclosure, IconFold, IconUnfold } from '@common/icons';
 import { TipPopover } from '@common/TipPopover';
 import { ShortcutHint } from '@common/ShortcutHint';
 import { FILE_LIST_FILTER_SHORTCUT } from '@lib/shortcut-policy-constants';
@@ -175,6 +175,8 @@ function FolderFileTreeImpl(props: any) {
     tree: treeProp,
     expandedDirs,
     onToggleDir,
+    onExpandAllDirs = null,
+    onCollapseAllDirs = null,
     onSelect,
     collapsedFiles,
     fileQuery,
@@ -295,15 +297,34 @@ function FolderFileTreeImpl(props: any) {
     unreadOnly ||
     commentedOnly;
 
+  const allDirPaths = useMemo(
+    () => collectDirPaths(filteredTree),
+    [filteredTree]
+  );
+
   const effectiveExpanded = useMemo(() => {
     if (!filtering) return expandedDirs;
     // While filtering, expand every dir so matches are not hidden under collapsed folders.
-    const dirs = collectDirPaths(filteredTree);
+    const dirs = new Set(allDirPaths);
     if (expandedDirs instanceof Set) {
       for (const p of expandedDirs) dirs.add(p);
     }
     return dirs;
-  }, [filtering, filteredTree, expandedDirs]);
+  }, [filtering, allDirPaths, expandedDirs]);
+
+  const { allDirsExpanded, allDirsCollapsed } = useMemo(() => {
+    if (allDirPaths.size === 0) {
+      return { allDirsExpanded: true, allDirsCollapsed: true };
+    }
+    let expandedCount = 0;
+    for (const p of allDirPaths) {
+      if (effectiveExpanded?.has?.(p)) expandedCount += 1;
+    }
+    return {
+      allDirsExpanded: expandedCount === allDirPaths.size,
+      allDirsCollapsed: expandedCount === 0,
+    };
+  }, [allDirPaths, effectiveExpanded]);
 
   const visible = useMemo(() => {
     if (typeof flattenVisibleTree === 'function') {
@@ -421,6 +442,50 @@ function FolderFileTreeImpl(props: any) {
               </button>
             );
           })}
+          {allDirPaths.size > 0 && (onExpandAllDirs || onCollapseAllDirs) ? (
+            <div
+              className="prp-filetree__fold-group"
+              role="group"
+              aria-label={`${t('file_tree_expand_all_dirs')} / ${t('file_tree_collapse_all_dirs')}`}
+            >
+              {onExpandAllDirs ? (
+                <span className="prp-filetree__fold-item prp-has-tip">
+                  <button
+                    type="button"
+                    className="prp-filetree__fold-btn"
+                    disabled={filtering || allDirsExpanded}
+                    aria-label={t('file_tree_expand_all_dirs')}
+                    data-prp-tree-expand-all="1"
+                    onClick={() => onExpandAllDirs()}
+                  >
+                    <IconUnfold size={14} />
+                  </button>
+                  <TipPopover
+                    title={t('file_tree_expand_all_dirs')}
+                    preferredPlacement="top"
+                  />
+                </span>
+              ) : null}
+              {onCollapseAllDirs ? (
+                <span className="prp-filetree__fold-item prp-has-tip">
+                  <button
+                    type="button"
+                    className="prp-filetree__fold-btn"
+                    disabled={filtering || allDirsCollapsed}
+                    aria-label={t('file_tree_collapse_all_dirs')}
+                    data-prp-tree-collapse-all="1"
+                    onClick={() => onCollapseAllDirs()}
+                  >
+                    <IconFold size={14} />
+                  </button>
+                  <TipPopover
+                    title={t('file_tree_collapse_all_dirs')}
+                    preferredPlacement="top"
+                  />
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="prp-scroll-float-host prp-filetree__list-host">
@@ -444,6 +509,14 @@ function FolderFileTreeImpl(props: any) {
                       <IconDisclosure open={open} size={12} />
                     </span>
                     <span className="prp-filetree__name">{node.name}/</span>
+                    <span
+                      className="prp-filetree__stat prp-filetree__stat--dir"
+                      data-dir-additions={node.additions ?? 0}
+                      data-dir-deletions={node.deletions ?? 0}
+                    >
+                      <span className="prp-stat-add">+{node.additions ?? 0}</span>
+                      <span className="prp-stat-del">−{node.deletions ?? 0}</span>
+                    </span>
                   </button>
                 </li>
               );

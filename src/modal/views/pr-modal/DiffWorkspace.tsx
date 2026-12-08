@@ -2,7 +2,7 @@
  * Diff layout workspace: file tree + resizer + DiffToolbar + VirtualDiff.
  * Feature-local composition under views/pr-modal (not mid-function parts).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { FolderFileTree } from '../diff/FolderFileTree';
 import { VirtualDiff } from '../diff/VirtualDiff';
 import { SelectionCommentBar } from '../diff/SelectionCommentBar';
@@ -12,6 +12,7 @@ import {
   clampFileNavWidth,
   fileNavGridTemplate,
 } from '../../lib/file-nav-layout';
+import { diffFilesCollapseSummary } from '../../lib/collapse';
 import {
   useScrollMetricsGroup,
   useSelectionIslandGroup,
@@ -30,9 +31,13 @@ export type DiffWorkspaceProps = {
   fileTree: any;
   expandedDirs: any;
   onToggleDir: any;
+  onExpandAllDirs?: (() => void) | null;
+  onCollapseAllDirs?: (() => void) | null;
   onSelectFile: any;
   collapsedFiles: any;
   onToggleFileCollapse: any;
+  onExpandAllFiles?: (() => void) | null;
+  onCollapseAllFiles?: (() => void) | null;
   fileQuery: string;
   setFileQuery: (q: string) => void;
   ensureAllFiles: () => void | Promise<void>;
@@ -180,9 +185,13 @@ export function DiffWorkspace(p: DiffWorkspaceProps) {
     fileTree,
     expandedDirs,
     onToggleDir,
+    onExpandAllDirs = null,
+    onCollapseAllDirs = null,
     onSelectFile,
     collapsedFiles,
     onToggleFileCollapse,
+    onExpandAllFiles = null,
+    onCollapseAllFiles = null,
     fileQuery: fileQueryProp,
     setFileQuery,
     ensureAllFiles,
@@ -369,6 +378,11 @@ export function DiffWorkspace(p: DiffWorkspaceProps) {
   const selectionIslandLeaving =
     selectionIslandLeavingProp || selectionIsland.selectionIslandLeaving;
 
+  const collapseSummary = useMemo(
+    () => diffFilesCollapseSummary(displayFiles, collapsedFiles, viewedPaths),
+    [displayFiles, collapsedFiles, viewedPaths]
+  );
+
   const magicLinks =
     detail.magicLinks?.length
       ? detail.magicLinks
@@ -399,6 +413,8 @@ export function DiffWorkspace(p: DiffWorkspaceProps) {
         tree={fileTree}
         expandedDirs={expandedDirs}
         onToggleDir={onToggleDir}
+        onExpandAllDirs={onExpandAllDirs}
+        onCollapseAllDirs={onCollapseAllDirs}
         onSelect={onSelectFile}
         collapsedFiles={collapsedFiles}
         onToggleFileCollapse={onToggleFileCollapse}
@@ -449,6 +465,11 @@ export function DiffWorkspace(p: DiffWorkspaceProps) {
           detail={detail}
           fileNavCollapsed={fileNav.collapsed}
           onToggleFileNav={onToggleFileNavCollapse}
+          hasDiffFiles={collapseSummary.total > 0}
+          allFilesCollapsed={collapseSummary.allCollapsed}
+          allFilesExpanded={collapseSummary.allExpanded}
+          onExpandAllFiles={onExpandAllFiles}
+          onCollapseAllFiles={onCollapseAllFiles}
           diffMode={diffMode}
           hideWhitespace={hideWhitespace}
           onHideWhitespace={onHideWhitespace}

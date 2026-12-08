@@ -14,7 +14,13 @@ import {
 } from '@lib/diff-commit-filter';
 import { pendingReviewCount } from '@lib/pending-review';
 import { Avatar } from '@common/Avatar';
-import { IconChevronDown, IconFileNavToggle, IconGear } from '@common/icons';
+import {
+  IconChevronDown,
+  IconFileNavToggle,
+  IconFold,
+  IconGear,
+  IconUnfold,
+} from '@common/icons';
 import { StepNav } from '@common/StepNav';
 import {
   sidePanelShortcutLabel,
@@ -60,6 +66,11 @@ export function DiffToolbar(props: any) {
     detail,
     fileNavCollapsed,
     onToggleFileNav,
+    hasDiffFiles = true,
+    allFilesCollapsed = false,
+    allFilesExpanded = false,
+    onExpandAllFiles = null,
+    onCollapseAllFiles = null,
     diffMode = 'unified',
     onDiffMode,
     hideWhitespace = false,
@@ -593,6 +604,50 @@ export function DiffToolbar(props: any) {
                   {t('pending')}{' '}
                   <span className="prp-review-filter__count">{pending}</span>
                 </button>
+              ) : null}
+            </div>
+          ) : null}
+          {!searchOpen && hasDiffFiles && (onExpandAllFiles || onCollapseAllFiles) ? (
+            <div
+              className="prp-diff-toolbar__fold-group"
+              role="group"
+              aria-label={`${t('diff_expand_all_files')} / ${t('diff_collapse_all_files')}`}
+            >
+              {onExpandAllFiles ? (
+                <span className="prp-diff-toolbar__fold-item prp-has-tip">
+                  <button
+                    type="button"
+                    className="prp-diff-toolbar__fold-btn"
+                    disabled={Boolean(allFilesExpanded)}
+                    aria-label={t('diff_expand_all_files')}
+                    data-prp-diff-expand-all="1"
+                    onClick={() => onExpandAllFiles()}
+                  >
+                    <IconUnfold size={14} />
+                  </button>
+                  <TipPopover
+                    title={t('diff_expand_all_files')}
+                    preferredPlacement="top"
+                  />
+                </span>
+              ) : null}
+              {onCollapseAllFiles ? (
+                <span className="prp-diff-toolbar__fold-item prp-has-tip">
+                  <button
+                    type="button"
+                    className="prp-diff-toolbar__fold-btn"
+                    disabled={Boolean(allFilesCollapsed)}
+                    aria-label={t('diff_collapse_all_files')}
+                    data-prp-diff-collapse-all="1"
+                    onClick={() => onCollapseAllFiles()}
+                  >
+                    <IconFold size={14} />
+                  </button>
+                  <TipPopover
+                    title={t('diff_collapse_all_files')}
+                    preferredPlacement="top"
+                  />
+                </span>
               ) : null}
             </div>
           ) : null}

@@ -26,6 +26,7 @@ import {
   GitPullRequestDraftIcon,
   KebabHorizontalIcon,
   FileDiffIcon,
+  FoldIcon,
   GearIcon,
   LinkExternalIcon,
   LinkIcon,
@@ -42,6 +43,7 @@ import {
   SyncIcon,
   ThreeBarsIcon,
   TrashIcon,
+  UnfoldIcon,
   XCircleFillIcon,
   XIcon,
 } from '@primer/octicons-react';
@@ -98,6 +100,8 @@ export const IconLink = wrap(LinkIcon);
 /** GitHub mark — restore native PR UI from embed */
 export const IconMarkGithub = wrap(MarkGithubIcon);
 export const IconFileDiff = wrap(FileDiffIcon);
+export const IconFold = wrap(FoldIcon);
+export const IconUnfold = wrap(UnfoldIcon);
 /** Diff review-nav filter settings */
 export const IconGear = wrap(GearIcon);
 /** Conversation / discussion threads view */

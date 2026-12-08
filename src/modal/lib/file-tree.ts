@@ -67,7 +67,7 @@ export function buildNestedFileTree(files: any) {
 
   function sortNodes(nodes: any) {
     nodes.sort((a: any, b: any) => {
-      if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+      if (a.type !== b.type) return a.type === 'file' ? -1 : 1;
       return compareFileTreeNames(a.name, b.name);
     });
     for (const n of nodes) {
@@ -76,7 +76,33 @@ export function buildNestedFileTree(files: any) {
   }
 
   sortNodes(root.children || []);
-  return compactSingleChildDirs(root.children || []);
+  const compacted = compactSingleChildDirs(root.children || []);
+  annotateDirStats(compacted);
+  return compacted;
+}
+
+/**
+ * Recursively compute descendant additions/deletions totals on every dir node.
+ * Runs after compactSingleChildDirs so folded dir chains carry their subtree sum.
+ */
+function annotateDirStats(nodes: any): { additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  if (!Array.isArray(nodes)) return { additions, deletions };
+  for (const n of nodes) {
+    if (!n) continue;
+    if (n.type === 'dir') {
+      const sub = annotateDirStats(n.children);
+      n.additions = sub.additions;
+      n.deletions = sub.deletions;
+      additions += sub.additions;
+      deletions += sub.deletions;
+    } else if (n.type === 'file') {
+      additions += Number(n.file?.additions || 0);
+      deletions += Number(n.file?.deletions || 0);
+    }
+  }
+  return { additions, deletions };
 }
 
 /**
@@ -108,7 +134,7 @@ export function compactSingleChildDirs(nodes: any): any[] {
 }
 
 /**
- * Files in explorer / Diff / step-nav order: nested tree, dirs-first +
+ * Files in explorer / Diff / step-nav order: nested tree, files-first +
  * natural name sort at each level, DFS walk. Prefer this over raw GitHub
  * `files[]` order so Diff virtual list, left file tree, and prev/next file
  * all agree.
@@ -161,6 +187,12 @@ export function flattenVisibleTree(nodes: any, expandedDirs: any) {
         path: n.path,
         depth,
         file: n.file,
+        ...(n.type === 'dir'
+          ? {
+              additions: Number(n.additions || 0),
+              deletions: Number(n.deletions || 0),
+            }
+          : null),
       });
       if (n.type === 'dir' && n.children && expanded.has(n.path)) {
         walk(n.children, depth + 1);

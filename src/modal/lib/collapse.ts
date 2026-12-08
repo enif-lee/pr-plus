@@ -420,6 +420,96 @@ export function setPathCollapsedInSet(
 }
 
 /**
+ * Collapse every path in `targetFiles` (materializing defaults for other files).
+ * @returns next collapsed set
+ */
+export function collapseAllPathsInSet(
+  collapsedPaths: any,
+  targetFiles: any,
+  allFiles: any,
+  viewedPaths: any = null
+) {
+  const targets = Array.isArray(targetFiles) ? targetFiles : [];
+  const n = materializeCollapsedPaths(collapsedPaths, allFiles, viewedPaths);
+  let added = false;
+  for (const f of targets) {
+    const p = String(f?.filename || f?.path || '').trim();
+    if (!p) continue;
+    n.add(p);
+    added = true;
+  }
+  if (added) {
+    n.delete(COLLAPSED_SET_EXPLICIT_EMPTY);
+  }
+  return n;
+}
+
+/**
+ * Expand every path in `targetFiles` (materializing defaults for other files).
+ * Keeps the explicit-empty sentinel when no paths remain collapsed so implicit
+ * viewed/default collapse does not re-engage.
+ * @returns next collapsed set
+ */
+export function expandAllPathsInSet(
+  collapsedPaths: any,
+  targetFiles: any,
+  allFiles: any,
+  viewedPaths: any = null
+) {
+  const targets = Array.isArray(targetFiles) ? targetFiles : [];
+  const n = materializeCollapsedPaths(collapsedPaths, allFiles, viewedPaths);
+  for (const f of targets) {
+    const p = String(f?.filename || f?.path || '').trim();
+    if (p) n.delete(p);
+  }
+  n.delete(COLLAPSED_SET_EXPLICIT_EMPTY);
+  if (n.size === 0) {
+    n.add(COLLAPSED_SET_EXPLICIT_EMPTY);
+  }
+  return n;
+}
+
+/**
+ * Summarize collapsed vs expanded counts for a list of diff files.
+ */
+export function diffFilesCollapseSummary(
+  files: any,
+  collapsedPaths: any,
+  viewedPaths: any = null
+) {
+  const list = Array.isArray(files) ? files : [];
+  const collapsedSet = toPathSet(collapsedPaths);
+  const viewedSet = toPathSet(viewedPaths);
+  let collapsedCount = 0;
+  let expandedCount = 0;
+  for (const f of list) {
+    const p = String(f?.filename || f?.path || '').trim();
+    if (!p) continue;
+    if (
+      isPathCollapsed(
+        p,
+        collapsedSet,
+        Boolean(f?.defaultCollapsed),
+        false,
+        viewedSet
+      )
+    ) {
+      collapsedCount += 1;
+    } else {
+      expandedCount += 1;
+    }
+  }
+  const total = collapsedCount + expandedCount;
+  return {
+    total,
+    collapsedCount,
+    expandedCount,
+    allCollapsed: total > 0 && expandedCount === 0,
+    allExpanded: total > 0 && collapsedCount === 0,
+  };
+}
+
+/**
  * Pref: auto-expand the target file when navigating the file tree / ⌥⇧[] .
  * Default off — keep collapsed files collapsed until the user expands them.
  */

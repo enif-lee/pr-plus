@@ -46,6 +46,53 @@
   background: var(--prp-bg-muted);
 }
 
+.prp-diff-toolbar__fold-group {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--prp-diff-ctrl-h);
+  min-height: var(--prp-diff-ctrl-h);
+  border: 1px solid var(--prp-border);
+  border-radius: 8px;
+  background: var(--prp-bg);
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.prp-diff-toolbar__fold-item {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+
+.prp-diff-toolbar__fold-item + .prp-diff-toolbar__fold-item {
+  border-left: 1px solid var(--prp-border);
+}
+
+.prp-diff-toolbar__fold-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--prp-fg);
+  cursor: pointer;
+}
+
+.prp-diff-toolbar__fold-btn:hover:not(:disabled) {
+  background: var(--prp-bg-muted);
+}
+
+.prp-diff-toolbar__fold-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .prp-diff-toolbar__commits {
   display: inline-flex;
   align-items: center;

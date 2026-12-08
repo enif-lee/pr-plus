@@ -315,6 +315,10 @@ export const CHROME_MESSAGE_KEYS = [
   'palette_cmd_opt_review_changes',
   'palette_cmd_opt_apply_suggestion',
   'palette_cmd_opt_refresh',
+  'diff_expand_all_files',
+  'diff_collapse_all_files',
+  'file_tree_expand_all_dirs',
+  'file_tree_collapse_all_dirs',
 ] as const;
 
 export const chromeEn: MessageCatalog = {
@@ -651,6 +655,10 @@ export const chromeEn: MessageCatalog = {
   header_branch_copied: 'Branch copied',
   header_pr_link_copied: 'PR link copied',
   header_copy_failed: 'Copy failed',
+  diff_expand_all_files: 'Expand all files',
+  diff_collapse_all_files: 'Collapse all files',
+  file_tree_expand_all_dirs: 'Expand all folders',
+  file_tree_collapse_all_dirs: 'Collapse all folders',
 };
 
 export const chromeKo: MessageCatalog = {
@@ -982,6 +990,10 @@ export const chromeKo: MessageCatalog = {
   header_branch_copied: '브랜치 복사됨',
   header_pr_link_copied: 'PR 링크 복사됨',
   header_copy_failed: '복사 실패',
+  diff_expand_all_files: '모든 파일 펼치기',
+  diff_collapse_all_files: '모든 파일 접기',
+  file_tree_expand_all_dirs: '모든 폴더 펼치기',
+  file_tree_collapse_all_dirs: '모든 폴더 접기',
 };
 
 export const chromeJa: MessageCatalog = {
@@ -1318,6 +1330,10 @@ export const chromeJa: MessageCatalog = {
   header_branch_copied: 'ブランチをコピーしました',
   header_pr_link_copied: 'PR リンクをコピーしました',
   header_copy_failed: 'コピーに失敗しました',
+  diff_expand_all_files: 'すべてのファイルを展開',
+  diff_collapse_all_files: 'すべてのファイルを折りたたむ',
+  file_tree_expand_all_dirs: 'すべてのフォルダを展開',
+  file_tree_collapse_all_dirs: 'すべてのフォルダを折りたたむ',
 };
 
 export const chromeZh: MessageCatalog = {
@@ -1643,4 +1659,8 @@ export const chromeZh: MessageCatalog = {
   header_branch_copied: '已复制分支',
   header_pr_link_copied: '已复制 PR 链接',
   header_copy_failed: '复制失败',
+  diff_expand_all_files: '展开所有文件',
+  diff_collapse_all_files: '折叠所有文件',
+  file_tree_expand_all_dirs: '展开所有文件夹',
+  file_tree_collapse_all_dirs: '折叠所有文件夹',
 };

@@ -90,6 +90,59 @@
   font-weight: 600;
 }
 
+.prp-filetree__fold-group {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin-left: auto;
+  flex: 0 0 auto;
+  height: var(--prp-filetree-ctrl-h, 28px);
+  border: 1px solid var(--prp-border);
+  border-radius: 6px;
+  background: var(--prp-bg);
+  overflow: hidden;
+}
+
+.prp-filetree__fold-item {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+
+.prp-filetree__fold-item + .prp-filetree__fold-item {
+  border-left: 1px solid var(--prp-border);
+}
+
+.prp-filetree__fold-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--prp-fg-muted);
+  cursor: pointer;
+}
+
+.prp-filetree__fold-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--prp-accent) 10%, transparent);
+  color: var(--prp-fg);
+}
+
+.prp-filetree__fold-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.prp-filetree__stat--dir {
+  opacity: 0.85;
+  font-weight: 500;
+}
+
 .prp-filetree__viewed {
   display: inline-flex;
   align-items: center;
