@@ -247,6 +247,7 @@
       development: settled.development
         ? false
         : Boolean(prevPending.development),
+      artifacts: settled.artifacts ? false : Boolean(prevPending.artifacts),
       files: settled.files ? false : Boolean(prevPending.files),
       comments: settled.comments ? false : Boolean(prevPending.comments),
       reviews: settled.reviews ? false : Boolean(prevPending.reviews),
@@ -339,7 +340,7 @@
       S.applyCommits(current.detailStore, [], { settled: false });
       publishDetailFromStore();
     }
-    for (const key of ['files', 'commits', 'checks', 'development']) {
+    for (const key of ['files', 'commits', 'checks', 'development', 'artifacts']) {
       current._sideKickStarted?.delete?.(key);
       setSideFlag(key, { pending: false, settled: false }, { render: false });
     }
@@ -415,6 +416,8 @@
       S.applyChecks(current.detailStore, payload.checks, { settled: true });
     } else if (key === 'development') {
       S.applyDevelopment(current.detailStore, payload, { settled: true });
+    } else if (key === 'artifacts') {
+      S.applyArtifacts(current.detailStore, payload.artifacts, { settled: true });
     }
     return publishDetailFromStore();
   }

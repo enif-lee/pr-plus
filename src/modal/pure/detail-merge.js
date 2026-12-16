@@ -202,6 +202,11 @@
       });
     }
 
+    // PR Artifacts
+    out.artifacts = mergeListField(prev.artifacts, next.artifacts, {
+      trustEmpty: Boolean(nextSettled.artifacts),
+    });
+
     // Threads: prefer longer / non-empty when not settled via side map
     out.reviewThreads = mergeListField(prev.reviewThreads, next.reviewThreads, {
       trustEmpty: false,

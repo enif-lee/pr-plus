@@ -590,6 +590,99 @@ export async function handleMessagePartB(
         endTrackedFetch(tracked.requestId, tracked.controller);
       }
     }
+    case MSG.FETCH_PR_ARTIFACTS: {
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
+      try {
+        const token = await tokenForMessage(message);
+        const artifacts = await PRTreeFetch.fetchPrArtifacts(
+          message.owner,
+          message.repo,
+          message.number,
+          tracked.fetch,
+          token,
+          apiCtx
+        );
+        return { ok: true, artifacts: Array.isArray(artifacts) ? artifacts : [] };
+      } catch (err) {
+        if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
+        throw err;
+      } finally {
+        endTrackedFetch(tracked.requestId, tracked.controller);
+      }
+    }
+    case MSG.FETCH_PR_ARTIFACT_DETAIL: {
+      const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
+      try {
+        const token = await tokenForMessage(message);
+        const result = await PRTreeFetch.fetchPrArtifactDetail(
+          message.owner,
+          message.repo,
+          message.number,
+          message.artifactId,
+          tracked.fetch,
+          token,
+          apiCtx
+        );
+        return { ok: true, result };
+      } catch (err) {
+        if (isAbortError(err)) return { ok: false, aborted: true, error: 'aborted' };
+        throw err;
+      } finally {
+        endTrackedFetch(tracked.requestId, tracked.controller);
+      }
+    }
+    case MSG.PUT_PR_ARTIFACT: {
+      const token = await tokenForMessage(message);
+      if (!token) throw new Error('GitHub PAT required to save artifacts');
+      const artifact = await PRTreeFetch.putPrArtifact(
+        message.owner,
+        message.repo,
+        message.number,
+        {
+          name: message.name,
+          body: message.body,
+          type: message.artifactType,
+          commitOid: message.commitOid,
+        },
+        fetchImpl(),
+        token,
+        apiCtx
+      );
+      return { ok: true, artifact };
+    }
+    case MSG.PATCH_PR_ARTIFACT: {
+      const token = await tokenForMessage(message);
+      if (!token) throw new Error('GitHub PAT required to update artifacts');
+      const artifact = await PRTreeFetch.patchPrArtifact(
+        message.owner,
+        message.repo,
+        message.number,
+        message.artifactNumber,
+        {
+          body: message.body,
+          name: message.name,
+          commitOid: message.commitOid,
+        },
+        fetchImpl(),
+        token,
+        apiCtx
+      );
+      return { ok: true, artifact };
+    }
+    case MSG.DELETE_PR_ARTIFACT: {
+      const token = await tokenForMessage(message);
+      if (!token) throw new Error('GitHub PAT required to delete artifacts');
+      const result = await PRTreeFetch.deletePrArtifact(
+        message.owner,
+        message.repo,
+        message.number,
+        message.artifactNumber,
+        fetchImpl(),
+        token,
+        apiCtx
+      );
+      return { ok: true, result };
+    }
     case MSG.FETCH_ALL_PR_FILES: {
       const tracked = beginTrackedFetch(message.requestId, { tabId, scope: 'modal' });
       try {

@@ -126,6 +126,7 @@ export function createEmptyStore() {
       projects: [] as any[],
       settled: false,
     },
+    artifacts: emptyListSlice(),
     threads: {
       reviewThreads: [] as any[],
       reviewComments: [] as any[],
@@ -518,6 +519,13 @@ export function fromAppDetail(flat: any) {
       (Array.isArray(flat.linkedIssues) && flat.linkedIssues.length > 0),
   };
 
+  store.artifacts = {
+    items: Array.isArray(flat.artifacts) ? flat.artifacts.slice() : [],
+    settled:
+      Boolean(settled.artifacts) ||
+      (Array.isArray(flat.artifacts) && flat.artifacts.length > 0),
+  };
+
   // Host-data-first: live VPR / pending rows in the snapshot win over any
   // durable drop latch left in IDB after a prior Discard.
   hydrateDiscardedPendingBodies(flat);
@@ -630,6 +638,7 @@ export function toAppDetail(store: any) {
     reviews: Boolean(store.reviews?.settled),
     checks: Boolean(store.checks?.settled),
     development: Boolean(store.development?.settled),
+    artifacts: Boolean(store.artifacts?.settled),
   };
   return {
     ...m,
@@ -661,6 +670,9 @@ export function toAppDetail(store: any) {
       : [],
     projects: Array.isArray(store.development?.projects)
       ? store.development.projects
+      : [],
+    artifacts: Array.isArray(store.artifacts?.items)
+      ? store.artifacts.items
       : [],
     reviewThreads: Array.isArray(store.threads?.reviewThreads)
       ? store.threads.reviewThreads
@@ -698,6 +710,7 @@ export function sidePendingFlags(store: any) {
       reviews: false,
       checks: false,
       development: false,
+      artifacts: false,
     };
   }
   return {
@@ -707,6 +720,7 @@ export function sidePendingFlags(store: any) {
     reviews: !store.reviews?.settled,
     checks: !store.checks?.settled,
     development: !store.development?.settled,
+    artifacts: !store.artifacts?.settled,
   };
 }
 
@@ -719,6 +733,7 @@ export function sideSettledFlags(store: any) {
     reviews: !p.reviews,
     checks: !p.checks,
     development: !p.development,
+    artifacts: !p.artifacts,
   };
 }
 
@@ -1006,6 +1021,12 @@ export function mergeProgressiveSidesIntoFlat(prevFlat: any, nextFlat: any): any
     out.commits = prevCommits.slice();
     nextSettled.commits = Boolean(prevSettled.commits) || nextSettled.commits;
   }
+  const prevArtifacts = Array.isArray(prevFlat.artifacts) ? prevFlat.artifacts : [];
+  const nextArtifacts = Array.isArray(nextFlat.artifacts) ? nextFlat.artifacts : [];
+  if (prevArtifacts.length > nextArtifacts.length) {
+    out.artifacts = prevArtifacts.slice();
+    nextSettled.artifacts = Boolean(prevSettled.artifacts) || nextSettled.artifacts;
+  }
 
   out._sideSettled = {
     ...prevSettled,
@@ -1060,6 +1081,15 @@ export function applyDevelopment(store: any, dev: any, opts: ApplyOpts = {}) {
       ? d.developmentIssues.slice()
       : [],
     projects: Array.isArray(d.projects) ? d.projects.slice() : [],
+    settled: opts.settled !== false,
+  };
+  return store;
+}
+
+export function applyArtifacts(store: any, artifacts: any, opts: ApplyOpts = {}) {
+  if (!store) return store;
+  store.artifacts = {
+    items: Array.isArray(artifacts) ? artifacts.slice() : [],
     settled: opts.settled !== false,
   };
   return store;

@@ -10,7 +10,7 @@ import {
 } from '../../lib/escape-layer';
 import './FullscreenViewer.css';
 
-export type FullscreenViewerLayer = 'image' | 'mermaid' | 'markdown';
+export type FullscreenViewerLayer = 'image' | 'mermaid' | 'markdown' | 'artifacts';
 
 export type FullscreenViewerProps = {
   layer: FullscreenViewerLayer;
@@ -34,6 +34,7 @@ const LAYER_ATTR: Record<FullscreenViewerLayer, string> = {
   image: 'data-prp-image-viewer',
   mermaid: 'data-prp-mermaid-viewer',
   markdown: 'data-prp-md-viewer',
+  artifacts: 'data-prp-artifacts-viewer',
 };
 
 function resolvePortalHost(): HTMLElement | null {

@@ -1,8 +1,17 @@
 import { describe, expect, test } from '@rstest/core';
 import { JSDOM } from 'jsdom';
-import { buildPaletteCommands, filterPaletteCommands } from '../src/modal/lib/command-palette';
+import {
+  buildPaletteCommands,
+  filterPaletteCommands,
+  scoreInitialism,
+} from '../src/modal/lib/command-palette';
+import { runPaletteCommand } from '../src/modal/app/pr-modal-run-palette';
 import { collectPaletteControls } from '../src/modal/lib/command-palette-ui';
-import { buildPullsPaletteHelpEntries, buildPullsPaletteItems } from '../src/pulls-palette-actions';
+import {
+  buildPullsPaletteHelpEntries,
+  buildPullsPaletteItems,
+  resolveActivateIndex,
+} from '../src/pulls-palette-actions';
 
 const detail = { owner: 'o', repo: 'r', baseRef: 'main', headRef: 'feature/topic' };
 
@@ -113,5 +122,133 @@ describe('command palette UI parity', () => {
     expect(buildPullsPaletteItems([], { query: 'tree', treeToggleTitle }).find(isTree)?.title).toBe(treeToggleTitle);
     expect(buildPullsPaletteHelpEntries().some(isTree)).toBe(false);
     expect(buildPullsPaletteHelpEntries({ treeToggleTitle }).find(isTree)?.title).toBe(treeToggleTitle);
+  });
+});
+
+describe('command palette initialism search & atm/rtm commands', () => {
+  test('scoreInitialism ranks exact > prefix > contiguous > subsequence', () => {
+    expect(scoreInitialism('Assign to me', 'atm')).toBe(4);
+    expect(scoreInitialism('Assigned to me', 'atm')).toBe(4);
+    expect(scoreInitialism('Toggle Diff / Conversation', 'tdc')).toBe(4);
+    expect(scoreInitialism('Assign to me', 'at')).toBe(3);
+    expect(scoreInitialism('Submit review: Request changes', 'rc')).toBe(2);
+    expect(scoreInitialism('Ready (non-draft) pull requests', 'rpr')).toBe(1);
+    expect(scoreInitialism('Assign to me', 'a')).toBe(0);
+    expect(scoreInitialism('Assign to me', 'zz')).toBe(0);
+    expect(scoreInitialism('Assign', 'as')).toBe(0);
+  });
+
+  test('PR modal palette exposes Assign to me (atm) & Request review from me (rtm) with guards', () => {
+    const teammatePr = {
+      ...detail,
+      author: 'alice',
+      viewerLogin: 'ed',
+      assignees: [],
+      requestedReviewers: [],
+    };
+    const cmds = buildPaletteCommands(teammatePr, { layoutMode: 'conversation', locale: 'en' });
+    const atmHits = filterPaletteCommands(cmds, 'atm');
+    expect(atmHits[0]?.id).toBe('assign-to-me');
+    const rtmHits = filterPaletteCommands(cmds, 'rtm');
+    expect(rtmHits[0]?.id).toBe('request-review-me');
+
+    // Initialism matching works across existing commands (tdc, mpr, ubfb)
+    expect(filterPaletteCommands(cmds, 'tdc')[0]?.id).toBe('toggle-diff');
+    expect(filterPaletteCommands(cmds, 'mpr').some((c) => c.id === 'merge-pr')).toBe(true);
+
+    // Localized Korean UI still matches English initialisms (atm, rtm, tdc)
+    const koCmds = buildPaletteCommands(teammatePr, { layoutMode: 'conversation', locale: 'ko' });
+    expect(filterPaletteCommands(koCmds, 'atm')[0]?.id).toBe('assign-to-me');
+    expect(filterPaletteCommands(koCmds, 'atm')[0]?.title).toBe('나에게 할당');
+    expect(filterPaletteCommands(koCmds, 'rtm')[0]?.id).toBe('request-review-me');
+    expect(filterPaletteCommands(koCmds, 'rtm')[0]?.title).toBe('나에게 리뷰 요청');
+    expect(filterPaletteCommands(koCmds, 'tdc')[0]?.id).toBe('toggle-diff');
+    // Catalog-only branch commands also retain English rawTitle in ko locale
+    expect(filterPaletteCommands(koCmds, 'cbbn')[0]?.id).toBe('copy-base-branch');
+
+    // Closed/merged PR hides Request review from me (GitHub rejects 422), keeps Assign to me
+    const closedPrCmds = buildPaletteCommands(
+      { ...teammatePr, state: 'closed' },
+      { layoutMode: 'conversation' }
+    );
+    expect(closedPrCmds.some((c) => c.id === 'request-review-me')).toBe(false);
+    expect(closedPrCmds.some((c) => c.id === 'assign-to-me')).toBe(true);
+
+    // Own PR (string or { login } object): Assign to me allowed, Request review from me hidden
+    const ownPrCmds = buildPaletteCommands(
+      { ...teammatePr, author: { login: 'ed' }, viewerLogin: 'ed' },
+      { layoutMode: 'conversation' }
+    );
+    expect(ownPrCmds.some((c) => c.id === 'assign-to-me')).toBe(true);
+    expect(ownPrCmds.some((c) => c.id === 'request-review-me')).toBe(false);
+
+    // Already assigned / already requested hides duplicate self-actions
+    const alreadyCmds = buildPaletteCommands(
+      { ...teammatePr, assignees: ['ed'], requestedReviewers: ['ed'] },
+      { layoutMode: 'conversation' }
+    );
+    expect(alreadyCmds.some((c) => c.id === 'assign-to-me')).toBe(false);
+    expect(alreadyCmds.some((c) => c.id === 'request-review-me')).toBe(false);
+
+    // Diff layout hides Conversation-only people meta actions
+    const diffCmds = buildPaletteCommands(teammatePr, { layoutMode: 'diff' });
+    expect(diffCmds.some((c) => c.id === 'assign-to-me')).toBe(false);
+    expect(diffCmds.some((c) => c.id === 'request-review-me')).toBe(false);
+
+    // Runner invokes applyAddAssignees([me]) and applyAddReviewer(me) directly
+    const assigned: string[][] = [];
+    const reviewed: string[] = [];
+    runPaletteCommand(
+      {
+        detail: teammatePr,
+        layoutMode: 'conversation',
+        LAYOUT_DIFF: 'diff',
+        applyAddAssignees: (logins: string[]) => assigned.push(logins),
+        applyAddReviewer: (login: string) => reviewed.push(login),
+      },
+      atmHits[0]
+    );
+    runPaletteCommand(
+      {
+        detail: teammatePr,
+        layoutMode: 'conversation',
+        LAYOUT_DIFF: 'diff',
+        applyAddAssignees: (logins: string[]) => assigned.push(logins),
+        applyAddReviewer: (login: string) => reviewed.push(login),
+      },
+      rtmHits[0]
+    );
+    expect(assigned).toEqual([['ed']]);
+    expect(reviewed).toEqual(['ed']);
+  });
+
+  test('pulls list palette matches atm, rtm, and word-initial acronyms', () => {
+    const atmItems = buildPullsPaletteItems([], { query: 'atm' });
+    expect(atmItems[0]?.id).toBe('filter-am');
+    expect(atmItems[0]?.title).toBe('Assigned to me');
+    expect(resolveActivateIndex(atmItems, 0, 'atm')).toBe(0);
+
+    const rtmItems = buildPullsPaletteItems([], { query: 'rtm' });
+    expect(rtmItems[0]?.id).toBe('filter-hr');
+    expect(rtmItems[0]?.title).toBe('Have to review');
+    expect(resolveActivateIndex(rtmItems, 0, 'rtm')).toBe(0);
+
+    // General initialism matching across pulls list actions
+    const cbmItems = buildPullsPaletteItems([], { query: 'cbm' });
+    expect(cbmItems.some((it: any) => it.id === 'filter-cm')).toBe(true);
+    expect(resolveActivateIndex(cbmItems, -1, 'cbm')).toBe(
+      cbmItems.findIndex((it: any) => it.id === 'filter-cm')
+    );
+
+    expect(buildPullsPaletteItems([], { query: 'htr' }).some((it: any) => it.id === 'filter-hr')).toBe(true);
+    expect(buildPullsPaletteItems([], { query: 'npr' }).some((it: any) => it.id === 'new-pull-request')).toBe(true);
+    expect(buildPullsPaletteItems([], { query: 'dpr' }).map((it: any) => it.id)).toEqual(['filter-df']);
+    expect(buildPullsPaletteItems([], { query: 'rpr' }).some((it: any) => it.id === 'filter-rd')).toBe(true);
+
+    // No false-positive action hijacks on ordinary PR search terms
+    expect(buildPullsPaletteItems([], { query: 'atmosphere' })).toEqual([]);
+    expect(buildPullsPaletteItems([], { query: 'rtmp' })).toEqual([]);
+    expect(buildPullsPaletteItems([], { query: 'rm' })).toEqual([]);
+    expect(buildPullsPaletteItems([], { query: 'tm' })).toEqual([]);
   });
 });

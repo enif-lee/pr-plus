@@ -14,6 +14,7 @@ import {
   IconLink,
   IconLinkExternal,
   IconMarkGithub,
+  IconPackage,
   IconPencil,
   IconShellMode,
   IconFullscreen,
@@ -81,7 +82,12 @@ export function Header(props: any) {
     presentation = 'modal',
     /** Embed: restore original GitHub PR UI */
     onRestoreNative = null,
+    /** Open PR Artifacts viewer (shown only when PR has >= 1 artifact) */
+    onOpenArtifacts = null,
   } = props;
+  const artifactsCount = Array.isArray(detail?.artifacts)
+    ? detail.artifacts.length
+    : 0;
   const isEmbed =
     String(presentation || '').toLowerCase() === 'embed' ||
     shellMode === 'embed';
@@ -925,6 +931,27 @@ export function Header(props: any) {
                 shortcut={layoutToggleDisabled ? undefined : '⌥.'}
               />
             </button>
+            {artifactsCount > 0 && typeof onOpenArtifacts === 'function' ? (
+              <button
+                type="button"
+                className="prp-header__icon-btn prp-header__artifacts-btn prp-has-tip"
+                onClick={() => onOpenArtifacts()}
+                aria-label={t('artifacts_open_viewer')}
+                data-prp-header-artifacts="1"
+              >
+                <IconPackage size={16} aria-hidden="true" />
+                <span className="prp-header__artifacts-count">
+                  {artifactsCount}
+                </span>
+                <TipPopover
+                  title={
+                    artifactsCount === 1
+                      ? t('artifacts_count_one')
+                      : t('artifacts_count_n', { count: String(artifactsCount) })
+                  }
+                />
+              </button>
+            ) : null}
             {canClose ? (
               <button
                 type="button"

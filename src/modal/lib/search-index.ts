@@ -12,6 +12,8 @@
  * @typedef {{ docId: string, kind: string, filePath?: string, text: string, rowIndex?: number, start: number, end: number, anchorId?: string, commentId?: string|number }} SearchHit
  */
 
+import { artifactSearchText } from './pr-artifacts';
+
 /** Hard cap so short queries (e.g. "a") cannot allocate millions of hits. */
 export const SEARCH_MAX_HITS = 2000;
 /** Cap occurrences per doc (one line can match many times for 1-char queries). */
@@ -79,6 +81,21 @@ export function buildConversationSearchIndex(prDetail: any) {
           rowIndex: c.rowIndex,
         }
       );
+    });
+  }
+
+  // PR Artifacts (name + description + markdown body; skips raw HTML markup noise)
+  if (Array.isArray(pr.artifacts)) {
+    pr.artifacts.forEach((a: any) => {
+      if (!a) return;
+      const num = Number(a.number);
+      if (!Number.isFinite(num) || num <= 0) return;
+      const text = artifactSearchText(a);
+      if (!text) return;
+      pushDoc(docs, `artifact-${num}`, 'artifact', text, {
+        anchorId: `artifact:${num}`,
+        artifactNumber: num,
+      });
     });
   }
 
@@ -189,6 +206,21 @@ export function buildSearchIndex(prDetail: any, virtualRows: any, opts: any = {}
 
   for (const d of buildDiffSearchIndex(virtualRows)) {
     docs.push(d);
+  }
+
+  // PR Artifacts (name + description + markdown body; skips raw HTML markup noise)
+  if (Array.isArray(pr.artifacts)) {
+    pr.artifacts.forEach((a: any) => {
+      if (!a) return;
+      const num = Number(a.number);
+      if (!Number.isFinite(num) || num <= 0) return;
+      const text = artifactSearchText(a);
+      if (!text) return;
+      pushDoc(docs, `artifact-${num}`, 'artifact', text, {
+        anchorId: `artifact:${num}`,
+        artifactNumber: num,
+      });
+    });
   }
 
   return docs;

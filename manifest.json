@@ -37,7 +37,13 @@
     "service_worker": "src/background.sw.js"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+    "sandbox": "sandbox allow-scripts; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src https: 'unsafe-inline'; img-src https: data: blob:; font-src https: data:; default-src 'none'"
+  },
+  "sandbox": {
+    "pages": [
+      "src/shell/artifact-sandbox.html"
+    ]
   },
   "action": {
     "default_title": "__MSG_actionTitle__",
@@ -122,7 +128,9 @@
     },
     {
       "resources": [
-        "src/shell/shell.html"
+        "src/shell/shell.html",
+        "src/shell/artifact-sandbox.html",
+        "src/shell/artifact-sandbox.js"
       ],
       "matches": [
         "https://*/*",

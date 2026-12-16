@@ -21,6 +21,7 @@ import { DetailGnb } from '../views/chrome/DetailGnb';
 import { StackStrip } from '../views/chrome/StackStrip';
 import { SearchBar } from '../views/chrome/SearchBar';
 import { CommandPalette } from '../views/chrome/CommandPalette';
+import { ArtifactsViewer } from '../views/chrome/ArtifactsViewer';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 import { LoadingSkeleton } from '../views/chrome/LoadingSkeleton';
 import { confirmGateProceed } from '../lib/confirm-gate';
@@ -286,6 +287,10 @@ export function PrModalApp({
   onFetchCompareFiles = null,
   onFetchAllPrCommits = null,
   onFetchAllPrFiles = null,
+  onFetchPrArtifactDetail = null,
+  onPutPrArtifact = null,
+  onPatchPrArtifact = null,
+  onDeletePrArtifact = null,
   initialRoute = null,
   onRouteChange = null,
   prefs = null,
@@ -592,6 +597,11 @@ export function PrModalApp({
 
   const searchOpen = useModalStore((s) => s.searchOpen);
   const setSearchOpen = useModalStore((s) => s.setSearchOpen);
+  const artifactsOpen = useModalStore((s) => s.artifactsOpen);
+  const activeArtifactNumber = useModalStore((s) => s.activeArtifactNumber);
+  const artifactsCreateMode = useModalStore((s) => s.artifactsCreateMode);
+  const setArtifactsOpen = useModalStore((s) => s.setArtifactsOpen);
+  const setActiveArtifactNumber = useModalStore((s) => s.setActiveArtifactNumber);
   // searchQuery is ROOT_FORBIDDEN — leaves use useSearchGroup(); scan
   // watches the store via subscribe (useDiffConversationNav).
   const setSearchQuery = useModalStore((s) => s.setSearchQuery);
@@ -2992,6 +3002,7 @@ export function PrModalApp({
         setSearchQuery,
         setSearchHits,
         setSearchHitIndex,
+        setArtifactsOpen,
         // Must be a real binding — bare `toggleFullscreen` was never declared and
         // threw ReferenceError for every palette/peer action (monitor fired, no UI).
         toggleFullscreen: () => {
@@ -3013,6 +3024,8 @@ export function PrModalApp({
         onRerequestReview,
         openReviewerPicker,
         openAssigneePicker,
+        applyAddAssignees,
+        applyAddReviewer,
         onRemoveReviewer,
         onRemoveAssignee,
         openLabelPicker,
@@ -3246,6 +3259,8 @@ export function PrModalApp({
           case 'edit-body':
           case 'edit-title':
           case 'set-base':
+          case 'assign-to-me':
+          case 'request-review-me':
           case 'delete-head-branch': return !actionBusy;
           case 'update-branch': return canUpdateBranch(detail) && !actionBusy;
           default: return true;
@@ -4430,6 +4445,9 @@ export function PrModalApp({
           onRefresh={
             typeof onRefresh === 'function' ? () => refreshDetail() : null
           }
+          onOpenArtifacts={(num?: number | null) =>
+            setArtifactsOpen(true, num ?? null)
+          }
         />
         <StackStrip
           items={stackItems}
@@ -4592,6 +4610,9 @@ export function PrModalApp({
             filesLoading={fileListLoading}
             sidePending={sidePending}
             prTags={prTags}
+            onOpenArtifacts={(num?: number | null) =>
+              setArtifactsOpen(true, num ?? null)
+            }
             prTagsLoading={prTagsLoading}
             prTagsError={prTagsError}
             onRerequestReviewer={onRerequestReviewer}
@@ -4812,6 +4833,22 @@ export function PrModalApp({
             setPaletteOpen(false);
             setPaletteHelpOpen(false);
           }}
+        />
+        <ArtifactsViewer
+          key={`${detail?.owner || ''}/${detail?.repo || ''}#${detail?.number || ''}`}
+          open={artifactsOpen}
+          detail={detail}
+          artifacts={Array.isArray(detail?.artifacts) ? detail.artifacts : []}
+          activeArtifactNumber={activeArtifactNumber}
+          initialCreateMode={artifactsCreateMode}
+          onSelectArtifact={setActiveArtifactNumber}
+          onClose={() => setArtifactsOpen(false)}
+          onFetchArtifactDetail={onFetchPrArtifactDetail || undefined}
+          onPutArtifact={onPutPrArtifact || undefined}
+          onPatchArtifact={onPatchPrArtifact || undefined}
+          onDeleteArtifact={onDeletePrArtifact || undefined}
+          onPatchDetail={onPatchDetail}
+          onActionMsg={setActionMsg}
         />
         <ConfirmDialog
           open={Boolean(confirmState)}

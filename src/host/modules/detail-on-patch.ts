@@ -55,6 +55,7 @@
             comments: ['comments', 'commentsMeta', 'timelineEvents'], reviews: ['reviews'],
             threads: ['reviewComments', 'reviewThreads', 'reviewThreadsMeta', 'viewerPendingReview'],
             files: ['files', 'changedFiles'], commits: ['commits', 'commitsCount'],
+            artifacts: ['artifacts'],
           };
           current._sideWriteVersions ||= {};
           for (const [side, keys] of Object.entries(sideKeys)) {
@@ -231,6 +232,13 @@
               S.applyCommits(current.detailStore, next.commits, {
                 settled: true,
               });
+            }
+            if (Object.prototype.hasOwnProperty.call(patch, 'artifacts')) {
+              S.applyArtifacts(
+                current.detailStore,
+                Array.isArray(next.artifacts) ? next.artifacts : [],
+                { settled: true }
+              );
             }
             if (Object.prototype.hasOwnProperty.call(patch, 'changedFiles')) {
               S.applyMeta(

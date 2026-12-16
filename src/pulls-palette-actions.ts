@@ -16,6 +16,7 @@ import {
   prMatchesText,
   prSearchText,
   resolvePullsPeerOptAction,
+  scoreInitialism,
   shouldKickPrSearchAsync,
 } from './pulls-palette-core';
 
@@ -457,11 +458,16 @@ export function resolveActivateIndex(items: any, focusIndex: any, query: any) {
       );
       if (fi >= 0) return fi;
     }
-    // Any action with exact alias match (np, ff, …)
+    // Any action with exact alias match (np, ff, atm, rtm, …)
     const byAlias = list.findIndex((it) =>
       (it?.aliases || []).some((a: any) => String(a).toLowerCase() === q)
     );
     if (byAlias >= 0) return byAlias;
+    // Exact word-initial acronym match on an action row (cbm, htr, npr, dpr, …)
+    const byInitialism = list.findIndex(
+      (it) => it?.kind === 'action' && scoreInitialism(it?.title, q) === 4
+    );
+    if (byInitialism >= 0) return byInitialism;
     // New PR aliases (fallback)
     const createIdx = list.findIndex((it) => it?.action === 'createPullRequest');
     if (createIdx >= 0) {
@@ -670,6 +676,7 @@ export const pullsPaletteApi = {
   prMatchesText,
   prSearchText,
   filterPullsForPalette,
+  scoreInitialism,
   actionMatchesQuery,
   buildPullsPaletteItems,
   nextPaletteFocusIndex,

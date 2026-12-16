@@ -40,6 +40,13 @@ import {
   fetchPrFiles,
 } from './detail-sides-files';
 import {
+  fetchPrArtifacts,
+  fetchPrArtifactDetail,
+  putPrArtifact,
+  patchPrArtifact,
+  deletePrArtifact,
+} from './pr-artifacts';
+import {
   GQL_COST_LOG_MAX,
   apiGraphql,
   apiJson,
@@ -262,6 +269,11 @@ export const fetchApi = {
   fetchPrReviews,
   fetchPrChecks,
   fetchPrDevelopment,
+  fetchPrArtifacts,
+  fetchPrArtifactDetail,
+  putPrArtifact,
+  patchPrArtifact,
+  deletePrArtifact,
   fetchPrSidebarMeta,
   fetchIssueOrPrSummaries,
   fetchReactableReactionGroups,

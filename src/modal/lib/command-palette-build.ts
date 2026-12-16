@@ -38,7 +38,16 @@ function localizePaletteCommand(cmd: any, locale: string) {
     const m = formatMessage(sectionKey, locale);
     if (m && m !== sectionKey) section = m;
   }
-  return { ...cmd, title, section };
+  let rawTitle = cmd.rawTitle;
+  if (!rawTitle) {
+    if (cmd.title && cmd.title !== title) {
+      rawTitle = String(cmd.title);
+    } else if (!cmd.title && titleKey && !cmd.localizedTitle) {
+      const en = formatMessage(titleKey, 'en');
+      if (en && en !== titleKey && en !== title) rawTitle = en;
+    }
+  }
+  return rawTitle ? { ...cmd, title, rawTitle, section } : { ...cmd, title, section };
 }
 
 export function localizePaletteCommands(commands: any[], locale: string) {
@@ -416,7 +425,9 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
     opts.canSubmitReviewVerdict != null
       ? Boolean(opts.canSubmitReviewVerdict)
       : (() => {
-          const a = String(d.author || '')
+          const a = String(
+            typeof d.author === 'string' ? d.author : d.author?.login || ''
+          )
             .trim()
             .replace(/^@/, '')
             .toLowerCase();
@@ -428,6 +439,27 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
         })();
   const updateBranchPossible = canUpdateBranch(d);
   const mergeMethodsAllowed = new Set(allowedMergeMethods(d));
+  const viewerLogin = String(d.viewerLogin || '')
+    .trim()
+    .replace(/^@/, '');
+  const viewerLow = viewerLogin.toLowerCase();
+  const hasLogin = (list: any) =>
+    Boolean(viewerLow) &&
+    (Array.isArray(list) ? list : []).some(
+      (item: any) =>
+        String(typeof item === 'string' ? item : item?.login || '')
+          .trim()
+          .replace(/^@/, '')
+          .toLowerCase() === viewerLow
+    );
+  const prClosedOrMerged =
+    Boolean(d.merged) || String(d.state || '').toLowerCase() === 'closed';
+  const canAssignToMe = Boolean(viewerLogin) && !hasLogin(d.assignees);
+  const canRequestReviewFromMe =
+    Boolean(viewerLogin) &&
+    allowReviewVerdict &&
+    !prClosedOrMerged &&
+    !hasLogin(d.requestedReviewers);
   const cmds: any[] = [
     {
       id: 'toggle-help',
@@ -585,6 +617,43 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
       shortcut: optShortcutForCommandId('find-in-pr') || 'mod+f',
       action: 'openSearch',
     },
+    ...(Array.isArray(detail?.artifacts) && detail.artifacts.length > 0
+      ? [
+          {
+            id: 'open-artifacts',
+            title: 'View PR artifacts',
+            section: 'Navigate',
+            keywords: ['artifact', 'artifacts', 'report', 'preview', 'html', 'markdown'],
+            action: 'openArtifacts',
+          },
+        ]
+      : []),
+    {
+      id: 'new-artifact',
+      title: 'Create PR artifact',
+      section: 'PR',
+      keywords: ['artifact', 'artifacts', 'create', 'new', 'report', 'attach'],
+      action: 'newArtifact',
+    },
+    ...(Array.isArray(detail?.artifacts)
+      ? detail.artifacts
+          .filter((a: any) => a && a.name)
+          .slice(0, 20)
+          .map((a: any) => ({
+            id: `artifact-item-${a.number ?? a.id}`,
+            title: String(a.name),
+            localizedTitle: true,
+            section: 'Artifacts',
+            keywords: [
+              'artifact',
+              String(a.type || 'generic'),
+              String(a.name || ''),
+              String(a.description || ''),
+            ],
+            action: 'openArtifactItem',
+            payload: { number: Number(a.number) || null },
+          }))
+      : []),
     ...(!opts.isEmbed ? [{
       id: 'toggle-fullscreen',
       title: 'Toggle fullscreen',
@@ -727,6 +796,26 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
       shortcut: optShortcutForCommandId('add-reviewer') || 'opt+shift+r',
       action: 'promptAddReviewer',
     },
+    ...(canRequestReviewFromMe
+      ? [
+          {
+            id: 'request-review-me',
+            title: 'Request review from me',
+            section: 'People',
+            keywords: [
+              'review',
+              'reviewer',
+              'request',
+              'me',
+              'self',
+              'request to me',
+              'requested to me',
+            ],
+            aliases: ['rtm'],
+            action: 'requestReviewFromMe',
+          },
+        ]
+      : []),
     {
       id: 'remove-reviewer',
       title: 'Remove reviewer…',
@@ -742,6 +831,18 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
       shortcut: optShortcutForCommandId('set-assignee') || 'opt+shift+a',
       action: 'promptAddAssignee',
     },
+    ...(canAssignToMe
+      ? [
+          {
+            id: 'assign-to-me',
+            title: 'Assign to me',
+            section: 'People',
+            keywords: ['assignee', 'assign', 'me', 'self', 'assign to me'],
+            aliases: ['atm'],
+            action: 'assignToMe',
+          },
+        ]
+      : []),
     {
       id: 'remove-assignee',
       title: 'Remove assignee…',
@@ -916,6 +1017,7 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
   if (!isDiffLayout && shouldShowDeleteHeadBranch(d)) {
     cmds.push({
       id: 'delete-head-branch', title: formatMessage('merge_delete_branch_title', opts.locale || 'en'),
+      rawTitle: formatMessage('merge_delete_branch_title', 'en'),
       localizedTitle: true, section: 'PR', keywords: ['delete', 'branch', 'head', d.headRef],
       action: 'deleteHeadBranch',
     });
@@ -976,7 +1078,40 @@ export function buildPaletteCommands(detail: any, opts: any = {}) {
 }
 
 /**
- * Filter commands by free-text query (title + keywords).
+ * Score a compact query against word initials of a multi-word phrase.
+ * Returns:
+ *   4 = exact initialism (`atm` ↔ "Assign to me")
+ *   3 = prefix of initials (`at` ↔ "Assign to me", `td` ↔ "Toggle Diff / Conversation")
+ *   2 = contiguous slice of initials (`rc` ↔ "Submit review: Request changes")
+ *   1 = ordered subsequence of initials starting at word 0 (`rpr` ↔ "Ready (non-draft) pull requests")
+ *   0 = no match
+ */
+export function scoreInitialism(text: unknown, query: unknown): number {
+  const q = String(query || '')
+    .trim()
+    .toLowerCase();
+  if (q.length < 2 || !/^[a-z0-9]+$/.test(q)) return 0;
+  const words = String(text || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.length < 2) return 0;
+  const initials = words.map((w) => w[0]).join('');
+  if (initials === q) return 4;
+  if (initials.startsWith(q)) return 3;
+  if (initials.includes(q)) return 2;
+  if (initials[0] === q[0]) {
+    let qi = 1;
+    for (let i = 1; i < initials.length && qi < q.length; i++) {
+      if (initials[i] === q[qi]) qi++;
+    }
+    if (qi === q.length) return 1;
+  }
+  return 0;
+}
+
+/**
+ * Filter commands by free-text query (title, aliases, keywords, and word-initial acronyms).
  */
 export function filterPaletteCommands(commands: any, query: any) {
   const list = Array.isArray(commands) ? commands : [];
@@ -984,15 +1119,52 @@ export function filterPaletteCommands(commands: any, query: any) {
     .trim()
     .toLowerCase();
   if (!q) return list.slice(0, 50);
-  return list
-    .filter((c) => {
-      const hay = [c.title, c.section, ...(c.keywords || []), c.id]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q) || q.split(/\s+/).every((w) => hay.includes(w));
-    })
-    .slice(0, 50);
+  const queryWords = q.split(/\s+/).filter(Boolean);
+  const scored: Array<{ cmd: any; score: number }> = [];
+  for (const c of list) {
+    if (!c) continue;
+    const aliases = Array.isArray(c.aliases)
+      ? c.aliases.map((a: any) => String(a || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const keywords = Array.isArray(c.keywords) ? c.keywords : [];
+    const titleLow = String(c.title || '').toLowerCase();
+    const rawTitleLow = String(c.rawTitle || '').toLowerCase();
+    const hay = [c.title, c.rawTitle, c.section, ...aliases, ...keywords, c.id]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    let score = 0;
+    if (aliases.includes(q)) {
+      score = 100;
+    } else if (titleLow === q || rawTitleLow === q) {
+      score = 95;
+    } else if (titleLow.startsWith(q) || rawTitleLow.startsWith(q)) {
+      score = 85;
+    } else if (titleLow.includes(q) || rawTitleLow.includes(q)) {
+      score = 70;
+    }
+
+    const initCandidates = [c.title, c.rawTitle, ...keywords].filter(Boolean);
+    let bestInit = 0;
+    for (const cand of initCandidates) {
+      const s = scoreInitialism(cand, q);
+      if (s > bestInit) bestInit = s;
+    }
+    if (bestInit === 4) score = Math.max(score, 90);
+    else if (bestInit === 3) score = Math.max(score, 75);
+    else if (bestInit === 2) score = Math.max(score, 55);
+    else if (bestInit === 1) score = Math.max(score, 40);
+
+    if (score < 50) {
+      if (hay.includes(q) || queryWords.every((w) => hay.includes(w))) {
+        score = 50;
+      }
+    }
+    if (score > 0) scored.push({ cmd: c, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 50).map((s) => s.cmd);
 }
 
 /**

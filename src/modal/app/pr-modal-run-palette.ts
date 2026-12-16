@@ -10,9 +10,10 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     focusConversationCommentItem, clearConversationCommentFocus, applyReviewFilterToggle,
     applySelectionKeyboardMove, openSelectionComposer, copySelectionCode, copySelectionUrl,
     onToggleDiff, toggleSidePanel, setSearchOpen, setSearchQuery, setSearchHits, setSearchHitIndex,
+    setArtifactsOpen,
     toggleFullscreen, onToggleShellFullscreen, startEditTitle, startEditBody, openBasePicker, onSetDraftStage, onMergePr,
     onUpdateBranch, onSubscribe, onUnsubscribe, openMilestonePicker, clearMilestone, onRerequestReview,
-    openReviewerPicker, openAssigneePicker, onRemoveReviewer, onRemoveAssignee, openLabelPicker,
+    openReviewerPicker, openAssigneePicker, applyAddAssignees, applyAddReviewer, onRemoveReviewer, onRemoveAssignee, openLabelPicker,
     onLeaveReviewAction, onClosePr, onReopenPr, applySetLabels, detail, layoutMode, LAYOUT_DIFF,
     applyActionRef, setActionMsg, focusCommentBox, onRefresh, collapseActiveFile, expandActiveFile,
     collapseFold, expandFold, stepNavPrev, stepNavNext, scrollDiffPage, optArrowScrollSelect,
@@ -297,6 +298,15 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
         }
       });
       break;
+    case 'openArtifacts':
+      setArtifactsOpen?.(true, null);
+      break;
+    case 'openArtifactItem':
+      setArtifactsOpen?.(true, cmd?.payload?.number ?? null);
+      break;
+    case 'newArtifact':
+      setArtifactsOpen?.(true, null, { create: true });
+      break;
     case 'toggleFullscreen':
       if (typeof onToggleShellFullscreen === 'function') {
         onToggleShellFullscreen();
@@ -365,6 +375,15 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     case 'promptAddReviewer':
       openReviewerPicker();
       break;
+    case 'requestReviewFromMe': {
+      const me = String(detail?.viewerLogin || '').trim().replace(/^@/, '');
+      if (me && typeof applyAddReviewer === 'function') {
+        void applyAddReviewer(me);
+      } else {
+        openReviewerPicker?.();
+      }
+      break;
+    }
     case 'promptRemoveReviewer': {
       if (p.login) {
         void onRemoveReviewer(p.login);
@@ -395,6 +414,15 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     case 'promptAddAssignee':
       openAssigneePicker();
       break;
+    case 'assignToMe': {
+      const me = String(detail?.viewerLogin || '').trim().replace(/^@/, '');
+      if (me && typeof applyAddAssignees === 'function') {
+        void applyAddAssignees([me]);
+      } else {
+        openAssigneePicker?.();
+      }
+      break;
+    }
     case 'promptRemoveAssignee': {
       if (p.login) {
         void onRemoveAssignee(p.login);

@@ -126,6 +126,7 @@
         commitsP: null,
         checksP: null,
         developmentP: null,
+        artifactsP: null,
       };
     }
 
@@ -137,6 +138,7 @@
         commitsP: null,
         checksP: null,
         developmentP: null,
+        artifactsP: null,
       };
     }
 
@@ -165,6 +167,7 @@
     let commitsP = Promise.resolve(null);
     let checksP = Promise.resolve(null);
     let developmentP = Promise.resolve(null);
+    let artifactsP = Promise.resolve(null);
 
     const tl = getFetchTimeline();
     const wrap = (name: any, p: any, meta: any = undefined) =>
@@ -1001,6 +1004,51 @@
             });
     }
 
+    // PR Artifacts (GitHub public preview REST API): non-blocking background fetch.
+    // Does not affect open progress weights; gracefully settles to [] if unsupported.
+    if (coreVerified && claim('artifacts')) {
+      markPendingIfNeeded('artifacts');
+      const writeVer = current._sideWriteVersions?.artifacts || 0;
+      artifactsP =
+        typeof api.fetchPrArtifacts === 'function'
+          ? wrap(
+              'side.artifacts',
+              api
+                .fetchPrArtifacts(owner, repo, number, { signal })
+                .then((artifacts: any) => {
+                  if (!alive()) return artifacts;
+                  if (writeVer !== (current._sideWriteVersions?.artifacts || 0)) {
+                    return artifacts;
+                  }
+                  applySideToStore('artifacts', {
+                    artifacts: Array.isArray(artifacts) ? artifacts : [],
+                  });
+                  if (current.detail) {
+                    detailCache.set(detailKey(owner, repo, number), current.detail);
+                  }
+                  setSideFlag(
+                    'artifacts',
+                    { pending: false, settled: true },
+                    { render: false }
+                  );
+                  render();
+                  return artifacts;
+                })
+                .catch((err: any): any => {
+                  if (alive()) {
+                    setSideFlag('artifacts', { pending: false }, { render: true });
+                  }
+                  return err ? null : null;
+                })
+            )
+          : Promise.resolve(null).then((): any => {
+              if (alive() && !current.sideSettled?.artifacts) {
+                setSideFlag('artifacts', { pending: false, settled: true });
+              }
+              return null;
+            });
+    }
+
     return {
       filesP,
       commentsP,
@@ -1008,5 +1056,6 @@
       commitsP,
       checksP,
       developmentP,
+      artifactsP,
     };
   }

@@ -281,6 +281,8 @@ export function resolveModalShortcutAction(opts: any = {}) {
   const mod = Boolean(opts.mod);
   const shift = Boolean(opts.shift);
   const alt = Boolean(opts.alt);
+  /** Physical Meta (⌘) — paired with ctrl excludes macOS ⌃⌘F fullscreen. */
+  const meta = Boolean(opts.meta);
   /** Physical Control — used with ⌥ for resolve (not ⌘/meta). */
   const ctrl = Boolean(opts.ctrl);
   const key = normalizeShortcutKey({
@@ -602,7 +604,8 @@ export function resolveModalShortcutAction(opts: any = {}) {
   // ⌘F / Ctrl+F → Find in PR — even while focused in an input (incl. our
   // search bar after navigate). Always claim so the browser find UI does not
   // open; openSearch re-focuses the finder and selects existing text.
-  if (mod && !alt && !shift && key === 'f') return 'openSearch';
+  // Do not claim ⌃⌘F (macOS fullscreen toggle) when both Meta and Control are held.
+  if (mod && !(meta && ctrl) && !alt && !shift && key === 'f') return 'openSearch';
 
   // Like the /pulls palette, this explicit chord also opens from a text field.
   if (alt && shift && !mod && !ctrl && key === 'k') return 'openPalette';

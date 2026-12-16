@@ -818,6 +818,7 @@
       commits: false,
       checks: false,
       development: false,
+      artifacts: false,
       files: false,
       comments: false,
       reviews: false,
@@ -853,6 +854,9 @@
         Boolean(marked.development) ||
         (Array.isArray(d.developmentIssues) && d.developmentIssues.length > 0) ||
         (Array.isArray(d.linkedIssues) && d.linkedIssues.length > 0),
+      artifacts:
+        Boolean(marked.artifacts) ||
+        (Array.isArray(d.artifacts) && d.artifacts.length > 0),
       files:
         Boolean(marked.files) ||
         fullSnap ||

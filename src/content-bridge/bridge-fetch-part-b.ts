@@ -524,6 +524,99 @@ async addAssignees(owner: any, repo: any, number: any, assignees: any) {
       }
     );
   },
+  /** Pull Request Artifacts (list; returns [] on unsupported hosts). */
+  async fetchPrArtifacts(owner: any, repo: any, number: any, opts: any = {}) {
+    const res = await send(
+      {
+        type: MSG.FETCH_PR_ARTIFACTS,
+        owner,
+        repo,
+        number,
+      },
+      { signal: opts.signal || null }
+    );
+    if (!res?.ok) {
+      if (res?.aborted) throw makeAbortError();
+      const err = new Error(res?.error || 'Failed to fetch PR artifacts');
+      err.status = res?.status;
+      throw err;
+    }
+    return Array.isArray(res.artifacts) ? res.artifacts : [];
+  },
+  /** Single PR artifact + retained version history. */
+  async fetchPrArtifactDetail(owner: any, repo: any, number: any, artifactId: any, opts: any = {}) {
+    const res = await send(
+      {
+        type: MSG.FETCH_PR_ARTIFACT_DETAIL,
+        owner,
+        repo,
+        number,
+        artifactId,
+      },
+      { signal: opts.signal || null }
+    );
+    if (!res?.ok) {
+      if (res?.aborted) throw makeAbortError();
+      const err = new Error(res?.error || 'Failed to fetch PR artifact detail');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.result || { artifact: null, versions: [], hasNextPage: false };
+  },
+  /** Create or update a PR artifact by name (PUT). */
+  async putPrArtifact(owner: any, repo: any, number: any, payload: any = {}) {
+    const res = await send({
+      type: MSG.PUT_PR_ARTIFACT,
+      owner,
+      repo,
+      number,
+      name: payload?.name,
+      body: payload?.body,
+      artifactType: payload?.type,
+      commitOid: payload?.commitOid,
+    });
+    if (!res?.ok) {
+      const err = new Error(res?.error || 'Failed to save PR artifact');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.artifact || null;
+  },
+  /** Update an existing PR artifact by number (PATCH). */
+  async patchPrArtifact(owner: any, repo: any, number: any, artifactNumber: any, payload: any = {}) {
+    const res = await send({
+      type: MSG.PATCH_PR_ARTIFACT,
+      owner,
+      repo,
+      number,
+      artifactNumber,
+      body: payload?.body,
+      name: payload?.name,
+      commitOid: payload?.commitOid,
+    });
+    if (!res?.ok) {
+      const err = new Error(res?.error || 'Failed to update PR artifact');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.artifact || null;
+  },
+  /** Delete a PR artifact by number (DELETE). */
+  async deletePrArtifact(owner: any, repo: any, number: any, artifactNumber: any) {
+    const res = await send({
+      type: MSG.DELETE_PR_ARTIFACT,
+      owner,
+      repo,
+      number,
+      artifactNumber,
+    });
+    if (!res?.ok) {
+      const err = new Error(res?.error || 'Failed to delete PR artifact');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.result || { deleted: true, number: artifactNumber };
+  },
   async fetchAllPrFiles(owner: any, repo: any, number: any, options: any = {}) {
     const res = await send(
       {

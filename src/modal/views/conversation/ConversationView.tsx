@@ -67,6 +67,7 @@ import { BodyEditor } from '../composers/BodyEditor';
 import { MetaList } from './MetaList';
 import { AsideCommitsTimeline } from './AsideCommitsTimeline';
 import { AsideTagsList } from './AsideTagsList';
+import { AsideArtifactsList } from './AsideArtifactsList';
 import {
   mayHaveMoreCommits,
   mayHaveMoreFiles,
@@ -241,6 +242,7 @@ function ConversationViewImpl(props: any) {
     searchHitIndex: searchHitIndexProp = -1,
     activeSearchHit = null,
     mentionCandidates = [],
+    onOpenArtifacts = null,
   } = props;
   const searchQuery = searchQueryProp || searchGroup.searchQuery;
   const searchHits = searchHitsProp ?? searchGroup.searchHits;
@@ -2530,7 +2532,11 @@ function ConversationViewImpl(props: any) {
         }}
       >
         {asideCollapsed ? (
-          <AsideCompactRail detail={detail} tags={prTags} />
+          <AsideCompactRail
+            detail={detail}
+            tags={prTags}
+            onOpenArtifacts={onOpenArtifacts}
+          />
         ) : (
           <>
         <MetaList
@@ -2836,6 +2842,18 @@ function ConversationViewImpl(props: any) {
         {showChecks || pendingChecks ? (
           <AsideSection title={t('meta_checks')} loading={pendingChecks && !showChecks} data-prp-aside-section="checks">
             {showChecks ? <ChecksPanel checks={detail.checks} /> : null}
+          </AsideSection>
+        ) : null}
+        {Array.isArray(detail.artifacts) && detail.artifacts.length > 0 ? (
+          <AsideSection
+            title={`${t('meta_artifacts')} (${detail.artifacts.length})`}
+            data-prp-aside-section="artifacts"
+          >
+            <AsideArtifactsList
+              artifacts={detail.artifacts}
+              headSha={detail.headSha}
+              onOpenArtifact={(num) => onOpenArtifacts?.(num)}
+            />
           </AsideSection>
         ) : null}
         <AsideSection

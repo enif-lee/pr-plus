@@ -16,6 +16,8 @@ export const CONVERSATION_SIDE_META_ACTIONS = [
   'clearMilestone',
   'promptAddReviewer',
   'promptAddAssignee',
+  'assignToMe',
+  'requestReviewFromMe',
   'promptRemoveReviewer',
   'promptRemoveAssignee',
   'rerequestReview',

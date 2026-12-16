@@ -31,7 +31,9 @@ import {
   LinkExternalIcon,
   LinkIcon,
   MarkGithubIcon,
+  PackageIcon,
   PencilIcon,
+  PlusIcon,
   QuoteIcon,
   EyeClosedIcon,
   EyeIcon,
@@ -76,6 +78,8 @@ function wrap(
 
 /* ── Semantic / direct exports (GitHub names) ── */
 export const IconPencil = wrap(PencilIcon, 'prp-pen-icon');
+export const IconPackage = wrap(PackageIcon);
+export const IconPlus = wrap(PlusIcon);
 export const IconCheck = wrap(CheckIcon);
 export const IconX = wrap(XIcon);
 export const IconCopy = wrap(CopyIcon);

@@ -47,21 +47,23 @@ export const SearchBar = memo(function SearchBar({
   draftRef.current = draft;
   onChangeRef.current = onChange;
 
-  useEffect(() => {
-    if (open && !wasOpenRef.current) {
-      const next = String(query || '');
-      setDraft(next);
-      draftRef.current = next;
-    }
-    wasOpenRef.current = Boolean(open);
-  }, [open, query]);
-
   const clearTimer = useCallback(() => {
     if (timerRef.current != null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    if (!open) {
+      clearTimer();
+    } else if (!wasOpenRef.current) {
+      const next = String(query || '');
+      setDraft(next);
+      draftRef.current = next;
+    }
+    wasOpenRef.current = Boolean(open);
+  }, [open, query, clearTimer]);
 
   const commit = useCallback(
     (value: string) => {
@@ -125,24 +127,20 @@ export const SearchBar = memo(function SearchBar({
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          // ⌘F / Ctrl+F while already in the finder: select all + block browser find
+          // ⌘F / Ctrl+F while already focused in the finder: close + block browser find.
+          // Do not claim ⌃⌘F (macOS fullscreen toggle) when both Meta and Control are held.
           const isFindChord =
             (e.key === 'f' || e.key === 'F' || e.code === 'KeyF') &&
             (e.metaKey || e.ctrlKey) &&
+            !(e.metaKey && e.ctrlKey) &&
             !e.altKey &&
             !e.shiftKey;
           if (isFindChord) {
             e.preventDefault();
             e.stopPropagation();
-            try {
-              const el = e.currentTarget as HTMLInputElement;
-              el.focus({ preventScroll: true });
-              const len = String(el.value || '').length;
-              if (typeof el.select === 'function') el.select();
-              else el.setSelectionRange?.(0, len);
-            } catch {
-              /* ignore */
-            }
+            if (e.repeat) return;
+            clearTimer();
+            onClose?.();
             return;
           }
           const key = shortcutKeyFromEvent(e.nativeEvent);

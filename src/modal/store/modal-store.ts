@@ -54,6 +54,9 @@ export interface ModalUiState {
   editingComment: { kind: string; id: number | string } | null;
   paletteOpen: boolean;
   paletteQuery: string;
+  artifactsOpen: boolean;
+  activeArtifactNumber: number | null;
+  artifactsCreateMode: boolean;
   /**
    * Conversation footer tab. Pending review threads render (and are ⌥J/K and
    * ↑/↓ stops) only in 'review'.
@@ -118,6 +121,8 @@ export interface ModalUiState {
   setEditingBody: (v: boolean) => void;
   setEditingComment: (v: ModalUiState['editingComment']) => void;
   setPaletteOpen: (v: boolean) => void;
+  setArtifactsOpen: (v: boolean, artifactNumber?: number | null, opts?: { create?: boolean }) => void;
+  setActiveArtifactNumber: (n: number | null) => void;
   setComposerMode: (m: 'comment' | 'review') => void;
   setPaletteQuery: (q: string) => void;
   setPicker: (p: any) => void;
@@ -203,6 +208,9 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
   editingComment: null,
   paletteOpen: false,
   paletteQuery: '',
+  artifactsOpen: false,
+  activeArtifactNumber: null,
+  artifactsCreateMode: false,
   composerMode: 'comment',
   picker: null,
   focusedConversationAnchor: null,
@@ -229,6 +237,19 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
   setScrollTop: (n) => set({ scrollTop: n }),
   setViewportHeight: (n) => set({ viewportHeight: n }),
   setSearchOpen: (v) => set({ searchOpen: v }),
+  setArtifactsOpen: (v, artifactNumber, opts) =>
+    set((s) => ({
+      artifactsOpen: Boolean(v),
+      activeArtifactNumber:
+        artifactNumber !== undefined
+          ? artifactNumber
+          : v
+            ? s.activeArtifactNumber
+            : null,
+      artifactsCreateMode: Boolean(v && opts?.create),
+    })),
+  setActiveArtifactNumber: (n) =>
+    set({ activeArtifactNumber: n, artifactsCreateMode: false }),
   setSearchQuery: (q) => set({ searchQuery: q }),
   setSearchHits: (hits, index) =>
     set({
@@ -484,6 +505,9 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
       searchQuery: '',
       searchHits: [],
       searchHitIndex: -1,
+      artifactsOpen: false,
+      activeArtifactNumber: null,
+      artifactsCreateMode: false,
       collapsedFiles: new Set<string>(),
       viewedPaths: new Set<string>(),
       activeFilePath: null,
@@ -503,6 +527,9 @@ export const useModalStore = create<ModalUiState>((set, get) => ({
       layoutMode: LAYOUT_CENTERED as LayoutMode,
       searchOpen: false,
       paletteOpen: false,
+      artifactsOpen: false,
+      activeArtifactNumber: null,
+      artifactsCreateMode: false,
       picker: null,
       lineSelection: null,
       showSelectionComposer: false,

@@ -33,6 +33,7 @@
         commits: Boolean(current.sidePending?.commits),
         checks: Boolean(current.sidePending?.checks),
         development: Boolean(current.sidePending?.development),
+        artifacts: Boolean(current.sidePending?.artifacts),
         files: Boolean(current.sidePending?.files),
         comments: Boolean(current.sidePending?.comments),
         reviews: Boolean(current.sidePending?.reviews),
@@ -1440,6 +1441,80 @@
           signal: openFetchAbort?.signal || null,
         });
         return gen === detailFetchGen && comparison === comparisonKey() ? result : null;
+      },
+      /** Refresh PR artifacts list (e.g. after external publish or manual refresh). */
+      onFetchPrArtifacts: async () => {
+        if (!owner || !repo || !current.number) return [];
+        const fetchApi = (globalThis as any).PRTreeFetch;
+        if (typeof fetchApi?.fetchPrArtifacts !== 'function') return [];
+        const artifacts = await fetchApi.fetchPrArtifacts(owner, repo, number, {
+          signal: openFetchAbort?.signal || null,
+        });
+        const list = Array.isArray(artifacts) ? artifacts : [];
+        if (
+          current.open &&
+          String(current.owner || '').toLowerCase() === String(owner).toLowerCase() &&
+          String(current.repo || '').toLowerCase() === String(repo).toLowerCase() &&
+          Number(current.number) === Number(number)
+        ) {
+          applySideToStore('artifacts', { artifacts: list });
+          if (current.detail) {
+            detailCache.set(detailKey(owner, repo, number), current.detail);
+          }
+          setSideFlag(
+            'artifacts',
+            { pending: false, settled: true },
+            { render: false }
+          );
+          render();
+        }
+        return list;
+      },
+      /** Fetch single PR artifact with retained version history. */
+      onFetchPrArtifactDetail: async (artifactId: any) => {
+        if (!owner || !repo || !current.number || artifactId == null) {
+          return { artifact: null, versions: [], hasNextPage: false };
+        }
+        const fetchApi = (globalThis as any).PRTreeFetch;
+        if (typeof fetchApi?.fetchPrArtifactDetail !== 'function') {
+          return { artifact: null, versions: [], hasNextPage: false };
+        }
+        return fetchApi.fetchPrArtifactDetail(owner, repo, number, artifactId, {
+          signal: openFetchAbort?.signal || null,
+        });
+      },
+      /** Create or update a PR artifact by name (PUT) and patch host detail store. */
+      onPutPrArtifact: async (payload: any) => {
+        if (!owner || !repo || !current.number) {
+          throw new Error('No open pull request for artifact');
+        }
+        const fetchApi = (globalThis as any).PRTreeFetch;
+        if (typeof fetchApi?.putPrArtifact !== 'function') {
+          throw new Error('Artifact write unavailable');
+        }
+        return fetchApi.putPrArtifact(owner, repo, number, payload);
+      },
+      /** Update an existing PR artifact by number (PATCH). */
+      onPatchPrArtifact: async (artifactNumber: any, payload: any) => {
+        if (!owner || !repo || !current.number) {
+          throw new Error('No open pull request for artifact');
+        }
+        const fetchApi = (globalThis as any).PRTreeFetch;
+        if (typeof fetchApi?.patchPrArtifact !== 'function') {
+          throw new Error('Artifact update unavailable');
+        }
+        return fetchApi.patchPrArtifact(owner, repo, number, artifactNumber, payload);
+      },
+      /** Delete a PR artifact by number (DELETE). */
+      onDeletePrArtifact: async (artifactNumber: any) => {
+        if (!owner || !repo || !current.number) {
+          throw new Error('No open pull request for artifact');
+        }
+        const fetchApi = (globalThis as any).PRTreeFetch;
+        if (typeof fetchApi?.deletePrArtifact !== 'function') {
+          throw new Error('Artifact delete unavailable');
+        }
+        return fetchApi.deletePrArtifact(owner, repo, number, artifactNumber);
       },
     };
   }

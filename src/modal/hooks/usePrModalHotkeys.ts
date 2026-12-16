@@ -206,7 +206,8 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
             (typeof document !== 'undefined' &&
               (document.querySelector('[data-prp-mermaid-viewer="1"]') ||
                 document.querySelector('[data-prp-image-viewer="1"]') ||
-                document.querySelector('[data-prp-md-viewer="1"]')))
+                document.querySelector('[data-prp-md-viewer="1"]') ||
+                document.querySelector('[data-prp-artifacts-viewer="1"]')))
         );
       } catch {
         viewerOpen = false;
@@ -725,7 +726,8 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
             (typeof document !== 'undefined' &&
               (document.querySelector('[data-prp-mermaid-viewer="1"]') ||
                 document.querySelector('[data-prp-image-viewer="1"]') ||
-                document.querySelector('[data-prp-md-viewer="1"]')))
+                document.querySelector('[data-prp-md-viewer="1"]') ||
+                document.querySelector('[data-prp-artifacts-viewer="1"]')))
         );
         const focusEl =
           ae ||
@@ -862,10 +864,11 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
       const composerFocused = Boolean(composerSurface.active);
       // Option product chords: allow Control+Option (⌥⌃R) but not ⌘+Option.
       // `alt` already from e.altKey above (physical-key normalize).
+      const metaKey = Boolean(e.metaKey);
       const ctrlKey = Boolean(e.ctrlKey);
-      const altOnly = alt && !e.metaKey && !ctrlKey;
+      const altOnly = alt && !metaKey && !ctrlKey;
       // Ctrl is the Mod modifier except when paired with Option for resolve.
-      const shortcutMod = Boolean(e.metaKey) || (ctrlKey && !alt);
+      const shortcutMod = metaKey || (ctrlKey && !alt);
       const shift = Boolean(e.shiftKey);
       // Capabilities for composer-context chords (DOM on focused / default form)
       let canResolveComposer = false;
@@ -1259,6 +1262,8 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
               mod: shortcutMod,
               shift,
               alt,
+              /** Physical Meta (⌘) — paired with ctrl excludes macOS ⌃⌘F fullscreen */
+              meta: metaKey,
               /** Physical Control (⌥⌃R resolve) — not ⌘/meta */
               ctrl: ctrlKey,
               key,
@@ -1341,6 +1346,8 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
 
       e.preventDefault();
       e.stopPropagation();
+      // Keep held ⌘F / Ctrl+F from flickering open↔closed while still blocking browser find.
+      if (action === 'openSearch' && e.repeat) return;
       // Opt-hold tips vanish immediately after a chord fires (until Opt release)
       if (e.altKey) {
         setOptHintsSuppressed(true);
@@ -1381,12 +1388,34 @@ export function usePrModalHotkeys(h: Record<string, any>): void {
           act.toggleSidePanel?.();
           break;
         case 'openSearch': {
+          const searchOpenNow = Boolean(useModalStore.getState().searchOpen);
+          const inputEl = searchInputRef.current as HTMLInputElement | null;
+          const activeEl =
+            (inputEl?.getRootNode?.() as Document | ShadowRoot | null)
+              ?.activeElement ??
+            (typeof document !== 'undefined'
+              ? (document.activeElement as HTMLElement | null)
+              : null);
+          const searchInputFocused = Boolean(
+            inputEl && (activeEl === inputEl || e.target === inputEl)
+          );
+          if (searchOpenNow && searchInputFocused) {
+            setSearchOpen(false);
+            try {
+              inputEl?.blur?.();
+            } catch {
+              /* ignore */
+            }
+            break;
+          }
           setSearchOpen(true);
           // Focus finder input + select all (also on re-press after navigate).
-          // Retry: bar may still be mounting; when already open, re-claim focus
-          // from Diff rows so Cmd+F never falls through to the browser find UI.
+          // Retry: bar may still be mounting; when already open with focus
+          // outside the input, re-claim focus so Cmd+F never falls through to
+          // the browser find UI.
           const focusSearchInput = () => {
             try {
+              if (!useModalStore.getState().searchOpen) return true;
               const el = searchInputRef.current as HTMLInputElement | null;
               if (!el) return false;
               el.focus({ preventScroll: true });

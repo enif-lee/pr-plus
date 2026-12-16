@@ -136,8 +136,8 @@ export const PULLS_PALETTE_ACTIONS = [
     action: 'applyFilter',
     filterId: 'am',
     title: 'Assigned to me',
-    aliases: ['am'],
-    keywords: ['assign', 'assignee', 'assigned'],
+    aliases: ['am', 'atm'],
+    keywords: ['assign', 'assignee', 'assigned', 'assign to me'],
   },
   {
     id: 'filter-cm',
@@ -154,8 +154,8 @@ export const PULLS_PALETTE_ACTIONS = [
     action: 'applyFilter',
     filterId: 'hr',
     title: 'Have to review',
-    aliases: ['hr'],
-    keywords: ['review', 'reviewer', 'requested'],
+    aliases: ['hr', 'rtm'],
+    keywords: ['review', 'reviewer', 'requested', 'requested to me', 'request to me'],
   },
   {
     id: 'filter-my',
@@ -578,6 +578,35 @@ export function filterPullsForPalette(prs: any, opts: any = {}) {
 }
 
 /**
+ * Score a compact query against word initials of a multi-word phrase.
+ * 4 = exact (`atm` ↔ "Assigned to me"), 3 = prefix (`at`), 2 = contiguous slice (`aty`),
+ * 1 = ordered initial subsequence from word 0 (`rpr` ↔ "Ready (non-draft) pull requests"), 0 = miss.
+ */
+export function scoreInitialism(text: any, query: any) {
+  const q = String(query || '')
+    .trim()
+    .toLowerCase();
+  if (q.length < 2 || !/^[a-z0-9]+$/.test(q)) return 0;
+  const words = String(text || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (words.length < 2) return 0;
+  const initials = words.map((w) => w[0]).join('');
+  if (initials === q) return 4;
+  if (initials.startsWith(q)) return 3;
+  if (initials.includes(q)) return 2;
+  if (initials[0] === q[0]) {
+    let qi = 1;
+    for (let i = 1; i < initials.length && qi < q.length; i++) {
+      if (initials[i] === q[qi]) qi++;
+    }
+    if (qi === q.length) return 1;
+  }
+  return 0;
+}
+
+/**
  * Whether a convenience action row should appear for the current query.
  * Hidden when query is empty (default).
  * @param {{ aliases?: string[], title?: string, keywords?: string[] }} action
@@ -594,18 +623,25 @@ export function actionMatchesQuery(action: any, query: any) {
       .trim()
       .toLowerCase();
     if (!a) continue;
-    // prefix either way so "n" hits "np"/"new", "np" hits new PR
-    if (a === q || a.startsWith(q) || q.startsWith(a)) return true;
+    // prefix on alias or whole-token prefix (e.g. "am login"), avoiding "atmo" → "atm"
+    if (a === q || a.startsWith(q) || q.startsWith(`${a} `)) return true;
   }
-  // Title: exact word match only (avoid "create" ⊂ "created by me")
+  // Title: exact word match or word-initial acronym match (e.g. atm → Assigned to me, cbm → Created by me)
   const title = String(action?.title || '').toLowerCase();
   const titleWords = title.split(/[^a-z0-9]+/).filter(Boolean);
   if (titleWords.some((w) => w === q)) return true;
+  const titleInit = scoreInitialism(title, q);
+  if (titleInit >= 3 || (q.length >= 3 && titleInit === 1)) return true;
   const kws = Array.isArray(action?.keywords) ? action.keywords : [];
   for (const kw of kws) {
     const k = String(kw || '').toLowerCase();
     if (!k) continue;
-    if (k === q || k.startsWith(q) || (q.length >= 2 && q.startsWith(k))) {
+    if (
+      k === q ||
+      k.startsWith(q) ||
+      (q.length >= 2 && q.startsWith(k)) ||
+      scoreInitialism(k, q) >= 3
+    ) {
       return true;
     }
   }

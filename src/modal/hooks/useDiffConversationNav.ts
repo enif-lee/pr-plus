@@ -385,6 +385,10 @@ export function useDiffConversationNav(b: any) {
     setSearchHasRun(false);
   }, [prIdentity]);
 
+  useEffect(() => {
+    if (!searchOpen) setSearchHasRun(false);
+  }, [searchOpen]);
+
   // Fresh PR → drop expanded hunk context cache
   useEffect(() => {
     setDiffFileLines(new Map());
@@ -410,7 +414,7 @@ export function useDiffConversationNav(b: any) {
   }
 
   const jumpToSearchHit = useCallback(
-    (hit: any) => {
+    (hit: any, opts?: { openOverlays?: boolean }) => {
       if (!hit) return;
 
       /**
@@ -460,12 +464,29 @@ export function useDiffConversationNav(b: any) {
         return;
       }
 
-      // Conversation-only anchors (body / issue comments / review events)
+      // Conversation-only anchors (body / issue comments / review events / artifacts)
       if (hit.anchorId) {
         // Never yank Diff → Conversation during search navigation.
         // navSearch skips these while layout is Diff; if we still land here,
         // no-op rather than flipping the shell.
         if (layoutMode === LAYOUT_DIFF) {
+          return;
+        }
+        const artMatch = String(hit.anchorId).match(/^artifact:(\d+)$/);
+        if (artMatch) {
+          const artNum = Number(artMatch[1]);
+          if (opts?.openOverlays !== false) {
+            useModalStore.getState().setArtifactsOpen(true, artNum);
+          } else {
+            try {
+              const btn = document.querySelector(
+                `.prp-body-panel--active [data-prp-artifact-item="${CSS.escape(String(artNum))}"]`
+              ) as HTMLElement | null;
+              btn?.scrollIntoView({ block: 'center', inline: 'nearest' });
+            } catch {
+              /* ignore */
+            }
+          }
           return;
         }
         const apply = () => {
@@ -566,7 +587,7 @@ export function useDiffConversationNav(b: any) {
           ) {
             queueMicrotask(() => {
               if (isCancelled()) return;
-              jumpToSearchHit(activeHit);
+              jumpToSearchHit(activeHit, { openOverlays: false });
             });
           }
         } catch {

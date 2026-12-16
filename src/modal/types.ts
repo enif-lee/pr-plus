@@ -1,4 +1,5 @@
 /** Shared domain types for the PR modal. */
+import type { PrArtifact } from './lib/pr-artifacts';
 
 export type LayoutMode = 'centered' | 'diff';
 
@@ -109,6 +110,7 @@ export interface PrDetail {
   files?: Array<Record<string, unknown>>;
   commits?: Array<Record<string, unknown>>;
   checks?: { state?: string; contexts?: unknown[] };
+  artifacts?: PrArtifact[];
   linkedIssues?: number[];
   /** Issues/PRs linked for Development (closing refs / body #N). */
   developmentIssues?: Array<{

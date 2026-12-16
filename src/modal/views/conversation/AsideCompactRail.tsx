@@ -7,6 +7,7 @@ import { reviewStatusTone } from '@common/utils';
 import { hasChecksData } from './ChecksPanel';
 import { buildCheckStackGroups, ChecksSummary } from './ChecksSummary';
 import { CommentsSummary } from './CommentsSummary';
+import { IconPackage } from '@common/icons';
 import '../../components/common/AvatarStack.css';
 
 /**
@@ -120,10 +121,12 @@ function shortTagLabel(name: string, max = 10): string {
 export function AsideCompactRail({
   detail,
   tags = null,
+  onOpenArtifacts = null,
 }: {
   detail: any;
   /** PR-related git tags (sha matches PR commits / head). */
   tags?: Array<{ name?: string; sha?: string }> | null;
+  onOpenArtifacts?: ((artifactNumber?: number | null) => void) | null;
 }) {
   const t = useT();
   const avatars =
@@ -453,6 +456,33 @@ export function AsideCompactRail({
               </span>
             ) : null}
           </div>
+        </section>
+      ) : null}
+
+      {Array.isArray(detail?.artifacts) && detail.artifacts.length > 0 ? (
+        <section
+          className="prp-aside-compact__group"
+          aria-label={t('meta_artifacts')}
+          data-prp-compact-artifacts="1"
+        >
+          <h3 className="prp-aside-compact__label">{t('meta_artifacts')}</h3>
+          <button
+            type="button"
+            className="prp-aside-compact__tag prp-has-tip"
+            onClick={() => onOpenArtifacts?.(null)}
+            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          >
+            <IconPackage size={12} aria-hidden="true" />
+            <span className="prp-aside-compact__tag-txt">
+              {detail.artifacts.length}
+            </span>
+            <TipPopover
+              title={detail.artifacts
+                .map((a: any) => String(a?.name || '').trim())
+                .filter(Boolean)
+                .join('\n')}
+            />
+          </button>
         </section>
       ) : null}
 
