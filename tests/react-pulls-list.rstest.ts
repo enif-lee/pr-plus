@@ -467,15 +467,232 @@ describe('React pulls dashboard list rows', () => {
   });
 });
 
+function reactCompactPullsHtml() {
+  return `<!DOCTYPE html><html><body>
+    <main>
+      <ul class="ul__5IxUHb withMetadata__klorrw" role="list" data-listview-component="items-list" data-density="compact">
+        <li class="listItem__X41oTe compact___mvP2J listItemCompact__wgJ6ti" tabindex="0">
+          <div class="container__mDVuhO compact__3vbapR" data-listview-item-title-container="true">
+            <h3 class="heading__fzQskI compact__3vbapR">
+              <a data-testid="listitem-title-link" href="https://github.com/o/r/pull/9">Compact PR nine</a>
+            </h3>
+            <span class="trailingBadgesContainer__4AEjpg"></span>
+          </div>
+          <div class="container__Woawlr"></div>
+          <div class="container__VGL_Vt authorAssociationMainContent__7bdXwe">
+            <div class="inner__Rm1Enx compact__zAw66V">
+              <div class="container__W45oI6 compact__A9b6qM leftMetadata__OFjcrw authorAssociationDescription__VN_edP">
+                <span><span>#9</span></span>
+                <span aria-hidden="true">•</span>
+                <span><a data-testid="author-filter-link" href="/o/r/pulls?q=author:alice">alice</a></span>
+                <span>Owner</span>
+              </div>
+            </div>
+          </div>
+          <div class="container__1MF1B1 metadataContainer__732jeT">
+            <div class="metadataCell__AiHmVv metadataReview__wrMW2J">
+              <button type="button" aria-label="Filter by review: Approved">1 review approval</button>
+            </div>
+            <div class="metadataCell__AiHmVv metadataUtility__Lpjwy0">
+              <svg class="octicon octicon-comment" aria-label="2 comments"></svg> 2
+            </div>
+          </div>
+        </li>
+        <li class="listItem__X41oTe compact___mvP2J listItemCompact__wgJ6ti" tabindex="-1">
+          <div class="container__mDVuhO compact__3vbapR" data-listview-item-title-container="true">
+            <h3 class="heading__fzQskI compact__3vbapR">
+              <a data-testid="listitem-title-link" href="https://github.com/o/r/pull/2">Compact PR two</a>
+            </h3>
+            <span class="trailingBadgesContainer__4AEjpg"></span>
+          </div>
+          <div class="container__Woawlr"></div>
+          <div class="container__VGL_Vt authorAssociationMainContent__7bdXwe">
+            <div class="inner__Rm1Enx compact__zAw66V">
+              <div class="container__W45oI6 compact__A9b6qM leftMetadata__OFjcrw authorAssociationDescription__VN_edP">
+                <span><span>#2</span></span>
+                <span aria-hidden="true">•</span>
+                <span><a data-testid="author-filter-link" href="/o/r/pulls?q=author:bob">bob</a></span>
+              </div>
+            </div>
+          </div>
+          <div class="container__1MF1B1 metadataContainer__732jeT">
+            <div class="metadataCell__AiHmVv metadataReview__wrMW2J">
+              <button type="button" aria-label="Filter by review: Changes requested">1 review requesting changes</button>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </main>
+  </body></html>`;
+}
+
+describe('React pulls dashboard Compact mode (data-density="compact")', () => {
+  test('isCompactPrListRow detects compact rows and rejects default rows', () => {
+    const api = loadDomApi();
+    const compactDoc = new JSDOM(reactCompactPullsHtml()).window.document;
+    const defaultDoc = new JSDOM(reactPullsHtml()).window.document;
+    expect(api.isCompactPrListRow(api.findListRowByNumber(compactDoc, 9))).toBe(true);
+    expect(api.isCompactPrListRow(api.findListRowByNumber(defaultDoc, 7))).toBe(false);
+  });
+
+  test('hides native compact leftMetadata and renders full 2-line meta incl. review badges from aria-label', () => {
+    const api = loadDomApi();
+    const doc = new JSDOM(reactCompactPullsHtml()).window.document;
+    const prs = [
+      {
+        number: 9,
+        author: 'alice',
+        draft: true,
+        baseRef: 'main',
+        headRef: 'feat/a',
+        additions: 42,
+        deletions: 7,
+      },
+      {
+        number: 2,
+        author: 'bob',
+        baseRef: 'main',
+        headRef: 'feat/b',
+      },
+    ];
+    expect(api.applyListDecorations(doc, prs)).toBe(2);
+
+    const row9 = api.findListRowByNumber(doc, 9);
+    const native9 = row9.querySelector('.leftMetadata__OFjcrw');
+    expect(native9?.classList.contains('pr-tree-native-meta')).toBe(true);
+    expect(native9?.hasAttribute('hidden')).toBe(true);
+    expect(row9.dataset.prTreeDecorated).toBe('1');
+    // Title container must never be mistakenly hidden as native meta
+    expect(
+      row9.querySelector('[data-listview-item-title-container]')?.classList.contains('pr-tree-native-meta')
+    ).toBe(false);
+    const meta9 = row9.querySelector('.pr-tree-row-meta');
+    expect(meta9?.textContent).toContain('#9');
+    expect(meta9?.textContent).toContain('alice');
+    expect(meta9?.textContent).toContain('Draft');
+    expect(meta9?.textContent).toContain('Approved');
+    expect(meta9?.textContent).toContain('main ← feat/a');
+    expect(meta9?.textContent).toContain('+42');
+
+    // Review state change (Approved → Changes requested) updates live badge
+    const revBtn9 = row9.querySelector('.metadataReview__wrMW2J button');
+    revBtn9?.setAttribute('aria-label', 'Filter by review: Changes requested');
+    if (revBtn9) revBtn9.textContent = '1 review requesting changes';
+    api.applyRowMeta(doc, row9, prs[0]);
+    expect(row9.querySelector('.pr-tree-row-meta')?.textContent).toContain('Changes requested');
+    expect(row9.querySelector('.pr-tree-row-meta')?.textContent).not.toContain('Approved');
+
+    const row2 = api.findListRowByNumber(doc, 2);
+    const native2 = row2.querySelector('.leftMetadata__OFjcrw');
+    expect(native2?.classList.contains('pr-tree-native-meta')).toBe(true);
+    expect(row2.querySelector('.pr-tree-row-meta')?.textContent).toContain('Changes requested');
+  });
+
+  test('does not false-positive review badges from PR title keywords in compact rows', () => {
+    const api = loadDomApi();
+    const html = `<!DOCTYPE html><html><body>
+      <ul role="list" data-density="compact">
+        <li class="listItem__X41oTe listItemCompact__wgJ6ti">
+          <div data-listview-item-title-container="true">
+            <h3><a data-testid="listitem-title-link" href="/o/r/pull/55">Fix approved review required changes requested flow</a></h3>
+          </div>
+          <div class="container__VGL_Vt">
+            <div class="leftMetadata__OFjcrw">
+              <span>#55</span><span>•</span>
+              <a data-testid="author-filter-link" href="/o/r/pulls?q=author:carol">carol</a>
+            </div>
+          </div>
+          <div class="metadataContainer__732jeT">
+            <div class="metadataCell__AiHmVv metadataReview__wrMW2J"><span>—</span></div>
+          </div>
+        </li>
+      </ul>
+    </body></html>`;
+    const doc = new JSDOM(html).window.document;
+    const row = api.findListRowByNumber(doc, 55);
+    expect(api.applyRowMeta(doc, row, { number: 55, author: 'carol' })).toBe(true);
+    expect(
+      row.querySelector('.pr-tree-badge-approved, .pr-tree-badge-changes-requested, .pr-tree-badge-review-required')
+    ).toBeNull();
+  });
+
+  test('does not inject label chips into compact rows during snapshot or detail sync', () => {
+    const api = loadDomApi();
+    const doc = new JSDOM(reactCompactPullsHtml()).window.document;
+    const row = api.findListRowByNumber(doc, 9);
+    const pr = {
+      number: 9,
+      title: 'Compact PR nine',
+      labels: [
+        { name: 'demo', color: '5319e7' },
+        { name: 'perf', color: 'bfd4f2' },
+      ],
+    };
+    api.applyListDecorations(doc, [pr]);
+    api.applyListRowSnapshot(doc, row, pr);
+    api.applyListRowFromDetail(doc, 9, pr);
+    expect(row.querySelector('.pr-tree-list-labels')).toBeNull();
+    expect(row.querySelectorAll('.pr-tree-list-label')).toHaveLength(0);
+  });
+
+  test('countMissingDecorations detects when React drops pr-tree-decorated on density toggle', () => {
+    const api = loadDomApi();
+    const doc = new JSDOM(reactCompactPullsHtml()).window.document;
+    const prs = [{ number: 9, author: 'alice' }, { number: 2, author: 'bob' }];
+    api.applyListDecorations(doc, prs);
+    expect(api.countMissingDecorations(doc, prs)).toBe(0);
+
+    // React rewrites className on density toggle or bulk selection while keeping
+    // data-pr-tree-decorated and title container + meta child
+    const row9 = api.findListRowByNumber(doc, 9);
+    row9.className = 'listItem__X41oTe compact___mvP2J listItemCompact__wgJ6ti';
+    expect(row9.dataset.prTreeDecorated).toBe('1');
+    expect(api.countMissingDecorations(doc, prs)).toBe(1);
+
+    api.applyListDecorations(doc, prs);
+    expect(row9.classList.contains('pr-tree-decorated')).toBe(true);
+    expect(api.countMissingDecorations(doc, prs)).toBe(0);
+
+    api.clearListDecorations(doc);
+    expect(row9.dataset.prTreeDecorated).toBeUndefined();
+  });
+
+  test('fallback description detection works even if leftMetadata hash changes', () => {
+    const api = loadDomApi();
+    const html = `<!DOCTYPE html><html><body>
+      <ul role="list" data-density="compact">
+        <li>
+          <div data-listview-item-title-container="true">
+            <h3><a data-testid="listitem-title-link" href="/o/r/pull/44">Hashed compact</a></h3>
+          </div>
+          <div class="opaque-main">
+            <div class="opaque-inner">
+              <span>#44</span><span>•</span>
+              <a data-testid="author-filter-link" href="/o/r/pulls?q=author:eve">eve</a>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </body></html>`;
+    const doc = new JSDOM(html).window.document;
+    const row = api.findListRowByNumber(doc, 44);
+    expect(api.applyRowMeta(doc, row, { number: 44, author: 'eve' })).toBe(true);
+    const native = row.querySelector('.opaque-inner');
+    expect(native?.classList.contains('pr-tree-native-meta')).toBe(true);
+    expect(native?.hasAttribute('hidden')).toBe(true);
+  });
+});
+
 describe('React pulls dashboard wiring (static)', () => {
   const root = path.join(__dirname, '..');
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-  test('dom + click-intercept + onboarding know listitem-title-link', () => {
+  test('dom + click-intercept + onboarding + compact CSS wiring', () => {
     const dom = read('src/dom.ts');
     expect(dom).toMatch(/listitem-title-link/);
     expect(dom).toMatch(/PR_REACT_LIST_ROW/);
     expect(dom).toMatch(/closestPrListRow/);
+    expect(dom).toMatch(/isCompactPrListRow/);
 
     const click = read('src/host/modules/click-intercept.ts');
     expect(click).toMatch(/listitem-title-link/);
@@ -490,5 +707,10 @@ describe('React pulls dashboard wiring (static)', () => {
 
     const boot = read('src/content-bootstrap.ts');
     expect(boot).toMatch(/rehideNativeDescriptions\(document\)/);
+    expect(boot).toMatch(/attributeFilter:\s*\['data-density'\]/);
+
+    const css = read('src/styles.css');
+    expect(css).toMatch(/ul\[data-density='compact'\]\s*>\s*li:is\(\.pr-tree-decorated,\s*\[data-pr-tree-decorated\]\)/);
+    expect(css).toMatch(/ul\[data-density='compact'\]\s+\.pr-tree-list-labels/);
   });
 });

@@ -297,12 +297,26 @@ function findSecondColumnHost(row: any) {
   return row;
 }
 
+function isCompactPrListRow(row: any) {
+  if (!row) return false;
+  try {
+    if (row.closest?.('ul[data-density="compact"], [data-density="compact"]')) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  const cls = String(row.className || '');
+  return /\blistItemCompact__|\bcompact__/.test(cls);
+}
+
 /**
  * Native second meta line: "#123 opened … by … · Review required"
  * (kept hidden so deferred review decisions can still load).
  *
  * 2026-10 refreshed pulls list dropped `Description-module__*` for a hashed
- * `description__*` container. The title cell no longer wraps that line.
+ * `description__*` container (Default) or `leftMetadata__*` /
+ * `authorAssociationDescription__*` (Compact). The title cell no longer wraps that line.
  */
 function findReactDescription(row: any) {
   const legacy =
@@ -313,18 +327,34 @@ function findReactDescription(row: any) {
       ?.closest('[class*="Description-module"]');
   if (legacy) return legacy;
 
-  const hashed = [...row.querySelectorAll('[class*="description__"]')].find(
+  const isSafeNativeDesc = (el: any) =>
+    el &&
+    el !== row &&
+    !el.classList?.contains(PR_TREE_META_CLASS) &&
+    !el.closest?.('[data-listview-item-title-container]') &&
+    !el.querySelector?.(PR_REACT_TITLE_LINK);
+
+  const hashed = [
+    ...row.querySelectorAll(
+      '[class*="description__"], [class*="Description__"], [class*="leftMetadata__"]'
+    ),
+  ].find(
     (el: any) =>
-      !el.classList.contains(PR_TREE_META_CLASS) &&
-      (el.querySelector('[data-testid="timestamp-container"], relative-time') ||
+      isSafeNativeDesc(el) &&
+      (el.querySelector(
+        '[data-testid="timestamp-container"], [data-testid="author-filter-link"], relative-time'
+      ) ||
         /#\d+/.test(el.textContent || ''))
   );
   if (hashed) return hashed;
 
-  const stamp = row.querySelector('[data-testid="timestamp-container"]');
-  let el = stamp?.parentElement;
+  const anchor =
+    row.querySelector('[data-testid="timestamp-container"]') ||
+    row.querySelector('[data-testid="author-filter-link"]');
+  let el = anchor?.parentElement;
   while (el && el !== row) {
     if (
+      isSafeNativeDesc(el) &&
       /#\d+/.test(el.textContent || '') &&
       el.querySelector(
         '[data-testid="author-filter-link"], .opened-by, relative-time'
@@ -366,10 +396,36 @@ function findNativeSecondRow(row: any) {
 
 function detectReviewState(text: any) {
   if (!text) return null;
-  if (/changes\s+requested/i.test(text)) return 'changes_requested';
+  if (/changes\s+requested|review\s+requesting\s+changes/i.test(text)) {
+    return 'changes_requested';
+  }
   if (/review\s+required/i.test(text)) return 'review_required';
-  if (/\bapproved\b/i.test(text)) return 'approved';
+  if (/\bapproved\b|\breview\s+approvals?\b/i.test(text)) return 'approved';
   return null;
+}
+
+function detectReviewStateFromRow(row: any, nativeSecond: any) {
+  const fromNative = detectReviewState(nativeSecond?.textContent || '');
+  if (fromNative) return fromNative;
+  // Compact mode renders review state in a right-hand cell with aria-label="Filter by review: Approved"
+  const reviewEls = row?.querySelectorAll?.(
+    '[aria-label*="review" i], [class*="metadataReview"], a[href*="#partial-pull-merging"]'
+  );
+  if (reviewEls) {
+    for (const el of reviewEls) {
+      if (
+        el.closest?.(`.${PR_TREE_META_CLASS}`) ||
+        el.closest?.('[data-listview-item-title-container]')
+      ) {
+        continue;
+      }
+      const fromAria = detectReviewState(el.getAttribute?.('aria-label') || '');
+      if (fromAria) return fromAria;
+      const fromText = detectReviewState(el.textContent || '');
+      if (fromText) return fromText;
+    }
+  }
+  return '';
 }
 
 /** Single muted gray chip: base ← head */
@@ -506,11 +562,9 @@ function rehideNativeDescriptions(doc: any) {
 }
 
 function resolveReviewState(row: any, nativeSecond: any, meta: any) {
-  const fromMeta = meta?.dataset?.[PR_TREE_REVIEW_STATE];
-  if (fromMeta) return fromMeta;
-  const fromNative = detectReviewState(nativeSecond?.textContent || '');
-  if (fromNative) return fromNative;
-  return detectReviewState(row?.textContent || '') || '';
+  const live = detectReviewStateFromRow(row, nativeSecond);
+  if (live) return live;
+  return meta?.dataset?.[PR_TREE_REVIEW_STATE] || '';
 }
 
 function buildMagicLinkEl(doc: any, link: any) {
@@ -657,6 +711,7 @@ function applyRowMeta(doc: any, row: any, pr: any) {
 
   fillMetaContent(doc, meta, pr, reviewState, nativeSecond);
   row.classList.add(PR_TREE_DECORATED_CLASS);
+  if (row.dataset) row.dataset.prTreeDecorated = '1';
   return true;
 }
 
@@ -684,10 +739,7 @@ function refreshReviewBadges(doc: any, prs: any) {
       hideNativeSecond(nativeSecond);
     }
 
-    const next =
-      detectReviewState(nativeSecond?.textContent || '') ||
-      detectReviewState(row.textContent || '') ||
-      '';
+    const next = detectReviewStateFromRow(row, nativeSecond);
     const prev = meta.dataset[PR_TREE_REVIEW_STATE] || '';
     if (next && next !== prev) meta.dataset[PR_TREE_REVIEW_STATE] = next;
     if (fillMetaContent(doc, meta, pr, next || prev, nativeSecond)) updated += 1;
@@ -723,8 +775,11 @@ function clearListDecorations(doc: any) {
   for (const el of doc.querySelectorAll(`.${PR_TREE_META_HOST_CLASS}`)) {
     el.classList.remove(PR_TREE_META_HOST_CLASS);
   }
-  for (const el of doc.querySelectorAll(`.${PR_TREE_DECORATED_CLASS}`)) {
+  for (const el of doc.querySelectorAll(
+    `.${PR_TREE_DECORATED_CLASS}, [data-pr-tree-decorated]`
+  )) {
     el.classList.remove(PR_TREE_DECORATED_CLASS);
+    if (el.dataset) delete el.dataset.prTreeDecorated;
   }
 }
 
@@ -854,6 +909,8 @@ function hideStaleListRow(row: any) {
  */
 function applyListRowLabels(doc: any, row: any, labels: any) {
   if (!row || !doc) return false;
+  // Compact list rows intentionally omit label chips; inserting them breaks the layout.
+  if (isCompactPrListRow(row)) return false;
   const list = (Array.isArray(labels) ? labels : [])
     .map(normalizeListLabel)
     .filter(Boolean);
@@ -981,6 +1038,7 @@ function patchListRowTitle(row: any, title: any) {
  * name (API order differs); rebuilding identical chips made them flash.
  */
 function syncListRowLabels(doc: any, row: any, labels: any) {
+  if (isCompactPrListRow(row)) return false;
   const byName = (a: string, b: string) =>
     a.localeCompare(b, undefined, { sensitivity: 'base' });
   const next = (Array.isArray(labels) ? labels : [])
@@ -1078,7 +1136,13 @@ function countMissingDecorations(doc: any, prs: any) {
     const num = getPrNumberFromRow(row);
     if (!byNumber.has(num)) continue;
     const meta = row.querySelector(`.${PR_TREE_META_CLASS}`);
-    if (!meta || !meta.querySelector('.pr-tree-pr-number')) missing += 1;
+    if (
+      !row.classList?.contains(PR_TREE_DECORATED_CLASS) ||
+      !meta ||
+      !meta.querySelector('.pr-tree-pr-number')
+    ) {
+      missing += 1;
+    }
   }
   return missing;
 }
@@ -1210,6 +1274,7 @@ const domApi = {
   clearTreeIndents,
   countUnstyledPrRows,
   findSecondColumnHost,
+  isCompactPrListRow,
   applyRowMeta,
   applyListDecorations,
   clearListDecorations,

@@ -1473,6 +1473,87 @@ div.pr-tree-row-meta {
   width: 100%;
 }
 
+/*
+ * GitHub React pulls Compact mode (ul[data-density="compact"]):
+ * Keep pr+ full 2-line metadata cleanly inside the title column alongside
+ * GitHub's right-hand metadata table columns without overflowing or overlapping.
+ * Match [data-pr-tree-decorated] as well so bulk-selection className rewrites
+ * by GitHub React do not collapse the row layout.
+ */
+ul[data-density='compact'] > li:is(.pr-tree-decorated, [data-pr-tree-decorated]) {
+  --core-grid-template-columns: min-content min-content minmax(0, 1fr)
+    minmax(min-content, max-content);
+  grid-template-rows: auto 0px;
+  grid-template-areas:
+    'selection status primary metadata actions'
+    'selection status main-content metadata actions';
+  row-gap: 0;
+}
+
+@media screen and (width < 544px) {
+  ul[data-density='compact'] > li:is(.pr-tree-decorated, [data-pr-tree-decorated]) {
+    --core-grid-template-columns: min-content min-content minmax(0, 1fr);
+    grid-template-rows: auto 0px auto;
+    grid-template-areas:
+      'selection status primary actions'
+      'selection status main-content actions'
+      'selection status metadata actions';
+  }
+
+  ul[data-density='compact']
+    > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+    > :is([class*='metadataContainer'], :has(> [class*='metadataCell'])) {
+    padding-bottom: 6px;
+  }
+}
+
+ul[data-density='compact']
+  > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+  > [data-listview-item-title-container] {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+ul[data-density='compact']
+  > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+  > [data-listview-item-title-container]
+  h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+ul[data-density='compact']
+  > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+  > :not([data-listview-item-title-container]):has(.pr-tree-native-meta) {
+  overflow: hidden;
+  min-height: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+}
+
+ul[data-density='compact']
+  > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+  > :is([class*='metadataContainer'], :has(> [class*='metadataCell'])) {
+  align-items: center;
+}
+
+ul[data-density='compact']
+  > li:is(.pr-tree-decorated, [data-pr-tree-decorated])
+  .pr-tree-row-meta {
+  margin-top: 3px !important;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+ul[data-density='compact'] .pr-tree-list-labels {
+  display: none !important;
+}
+
 .pr-tree-pr-number {
   flex: 0 0 auto;
   font-size: 12px;

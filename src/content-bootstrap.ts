@@ -770,7 +770,12 @@ function createPrTreeApp(deps: any) {
 
     const root = document.documentElement || document.body;
     if (root) {
-      observer.observe(root, { childList: true, subtree: true });
+      observer.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-density'],
+      });
     }
 
     watchGithubToken(() => {
