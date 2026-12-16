@@ -237,8 +237,304 @@ export async function deleteIssueSubscription(
   );
 }
 
+const PR_SUBSCRIPTION_AND_RULES_GQL = `query($id:ID!){
+  node(id:$id) {
+    ... on PullRequest {
+      viewerSubscription
+      viewerCanSubscribe
+      mergeStateStatus
+      mergeable
+      reviewDecision
+      viewerCanMergeAsAdmin
+      viewerCanUpdateBranch
+      viewerCanDeleteHeadRef
+      isMergeQueueEnabled
+      isInMergeQueue
+      canBeRebased
+      mergeQueueEntry {
+        id
+        state
+        position
+        estimatedTimeToMerge
+      }
+      mergeQueue {
+        configuration {
+          mergeMethod
+          mergingStrategy
+        }
+      }
+      autoMergeRequest {
+        mergeMethod
+        enabledBy { login }
+      }
+      baseRef {
+        name
+        refUpdateRule {
+          requiredApprovingReviewCount
+          requiresCodeOwnerReviews
+          requiresConversationResolution
+          requiresLinearHistory
+          requiresSignatures
+          requiredStatusCheckContexts
+          allowsDeletions
+          allowsForcePushes
+        }
+        rules(first: 50) {
+          nodes {
+            type
+            parameters {
+              ... on PullRequestParameters {
+                allowedMergeMethods
+                dismissStaleReviewsOnPush
+                requireCodeOwnerReview
+                requireExtraApprovalForUnattributedChanges
+                requireLastPushApproval
+                requiredApprovingReviewCount
+                requiredReviewThreadResolution
+              }
+              ... on RequiredStatusChecksParameters {
+                strictRequiredStatusChecksPolicy
+                doNotEnforceOnCreate
+                requiredStatusChecks {
+                  context
+                  integrationId
+                }
+              }
+              ... on MergeQueueParameters {
+                mergeMethod
+                groupingStrategy
+                maxEntriesToBuild
+                maxEntriesToMerge
+                minEntriesToMerge
+                minEntriesToMergeWaitMinutes
+                checkResponseTimeoutMinutes
+              }
+              ... on RequiredDeploymentsParameters {
+                requiredDeploymentEnvironments
+              }
+              ... on CodeScanningParameters {
+                codeScanningTools {
+                  tool
+                  alertsThreshold
+                  securityAlertsThreshold
+                }
+              }
+              ... on CodeQualityParameters {
+                severity
+              }
+              ... on CodeCoverageParameters {
+                minimumCoverage
+                maxCoverageDrop
+              }
+              ... on WorkflowsParameters {
+                workflows {
+                  path
+                  repositoryId
+                  ref
+                }
+              }
+              ... on CommitMessagePatternParameters {
+                name
+                operator
+                pattern
+                negate
+              }
+              ... on CommitAuthorEmailPatternParameters {
+                name
+                operator
+                pattern
+                negate
+              }
+              ... on CommitterEmailPatternParameters {
+                name
+                operator
+                pattern
+                negate
+              }
+              ... on BranchNamePatternParameters {
+                name
+                operator
+                pattern
+                negate
+              }
+              ... on FilePathRestrictionParameters {
+                restrictedFilePaths
+                ignoredFilePaths
+              }
+              ... on MaxFilePathLengthParameters {
+                maxFilePathLength
+              }
+              ... on FileExtensionRestrictionParameters {
+                restrictedFileExtensions
+              }
+              ... on MaxFileSizeParameters {
+                maxFileSize
+              }
+              ... on CopilotCodeReviewParameters {
+                reviewOnPush
+                reviewDraftPullRequests
+              }
+            }
+          }
+        }
+      }
+      headRef {
+        name
+        rules(first: 20) {
+          nodes {
+            type
+            parameters {
+              ... on BranchNamePatternParameters {
+                name
+                operator
+                pattern
+                negate
+              }
+            }
+          }
+        }
+      }
+    }
+    ... on Issue { viewerSubscription viewerCanSubscribe }
+  }
+}`;
+
+const PR_SUBSCRIPTION_FALLBACK_GQL = `query($id:ID!){
+  node(id:$id) {
+    ... on PullRequest {
+      viewerSubscription
+      viewerCanSubscribe
+      mergeStateStatus
+      mergeable
+      reviewDecision
+      viewerCanMergeAsAdmin
+      viewerCanUpdateBranch
+      viewerCanDeleteHeadRef
+    }
+    ... on Issue { viewerSubscription viewerCanSubscribe }
+  }
+}`;
+
+function mapSubscriptionNode(node: any, hasRulesQuery: boolean) {
+  if (!node || typeof node !== 'object') return null;
+  const vs = node?.viewerSubscription;
+  const base = vs
+    ? mapViewerSubscription(vs)
+    : { subscribed: null as any, viewerSubscription: null as any };
+  const extras: Record<string, any> = {};
+  if (node?.mergeStateStatus) {
+    extras.mergeStateStatus = String(node.mergeStateStatus || '') || null;
+  }
+  if (node?.mergeable) {
+    extras.mergeable = String(node.mergeable || '') || null;
+  }
+  if (node?.reviewDecision !== undefined) {
+    extras.reviewDecision = node.reviewDecision ? String(node.reviewDecision) : null;
+  }
+  if (typeof node?.viewerCanMergeAsAdmin === 'boolean') {
+    extras.viewerCanMergeAsAdmin = node.viewerCanMergeAsAdmin;
+  }
+  if (typeof node?.viewerCanUpdateBranch === 'boolean') {
+    extras.viewerCanUpdateBranch = node.viewerCanUpdateBranch;
+  }
+  if (typeof node?.viewerCanDeleteHeadRef === 'boolean') {
+    extras.viewerCanDeleteHeadRef = node.viewerCanDeleteHeadRef;
+  }
+  if (typeof node?.isMergeQueueEnabled === 'boolean') {
+    extras.isMergeQueueEnabled = node.isMergeQueueEnabled;
+  }
+  if (typeof node?.isInMergeQueue === 'boolean') {
+    extras.isInMergeQueue = node.isInMergeQueue;
+  }
+  if (typeof node?.canBeRebased === 'boolean') {
+    extras.canBeRebased = node.canBeRebased;
+  }
+  if (node?.mergeQueueEntry !== undefined) {
+    const e = node.mergeQueueEntry;
+    extras.mergeQueueEntry = e
+      ? {
+          id: e.id || null,
+          state: e.state || null,
+          position: e.position != null ? Number(e.position) : null,
+          estimatedTimeToMerge:
+            e.estimatedTimeToMerge != null ? Number(e.estimatedTimeToMerge) : null,
+        }
+      : null;
+  }
+  if (node?.mergeQueue?.configuration) {
+    const cfg = node.mergeQueue.configuration;
+    extras.mergeQueueConfig = {
+      mergeMethod: cfg.mergeMethod ? String(cfg.mergeMethod).toLowerCase() : null,
+      mergingStrategy: cfg.mergingStrategy ? String(cfg.mergingStrategy) : null,
+    };
+  }
+  if (node?.autoMergeRequest !== undefined) {
+    const am = node.autoMergeRequest;
+    extras.autoMergeRequest = am
+      ? {
+          mergeMethod: am.mergeMethod ? String(am.mergeMethod).toLowerCase() : null,
+          enabledBy: am.enabledBy?.login || null,
+        }
+      : null;
+  }
+  if (hasRulesQuery) {
+    if (Array.isArray(node?.baseRef?.rules?.nodes)) {
+      extras.baseBranchRules = node.baseRef.rules.nodes;
+    }
+    if (node?.baseRef?.refUpdateRule !== undefined) {
+      extras.baseRefUpdateRule = node.baseRef.refUpdateRule || null;
+    }
+    if (Array.isArray(node?.headRef?.rules?.nodes)) {
+      extras.headBranchRules = node.headRef.rules.nodes;
+    }
+  }
+  if (!vs && Object.keys(extras).length === 0) return null;
+  return { ...base, ...extras };
+}
+
 /**
- * Read viewer subscription for a PR (GraphQL). Returns null on failure.
+ * REST fallback: GET /repos/{owner}/{repo}/rules/branches/{branch}
+ * Returns active repo + org ruleset rules targeting `branch` (requires only Metadata read).
+ */
+export async function fetchBranchRulesRest(
+  owner: any,
+  repo: any,
+  branch: any,
+  fetchImpl: any,
+  token: any = null,
+  ctx: any = null
+): Promise<any[] | null> {
+  ctx = normalizeApiCtx(ctx);
+  const o = String(owner || '').trim();
+  const r = String(repo || '').trim();
+  const b = String(branch || '')
+    .trim()
+    .replace(/^refs\/heads\//, '');
+  if (!o || !r || !b) return null;
+  const branchPath = b
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  try {
+    const data = await apiJson(
+      githubRestUrl(
+        `/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/rules/branches/${branchPath}?per_page=100`,
+        ctx
+      ),
+      fetchImpl,
+      token
+    );
+    return Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read viewer subscription, merge state, ruleset bypass/update/delete permissions,
+ * merge queue state, and active branch rulesets for a PR (single GraphQL query, cost=1).
+ * Falls back gracefully on older GHES schemas.
  */
 export async function fetchPullRequestSubscription(owner: any, repo: any, pullNumber: any, fetchImpl: any, token: any, nodeId: any = null, ctx: any = null) {
   ctx = normalizeApiCtx(ctx);
@@ -254,42 +550,32 @@ export async function fetchPullRequestSubscription(owner: any, repo: any, pullNu
       ctx
     );
     if (!id) return null;
-    const data = await apiGraphql(
-      `query($id:ID!){
-  node(id:$id) {
-    ... on PullRequest {
-      viewerSubscription
-      viewerCanSubscribe
-      mergeStateStatus
-    }
-    ... on Issue { viewerSubscription viewerCanSubscribe }
-  }
-}`,
-      { id: String(id) },
-      fetchImpl,
-      token,
-      ctx
-    );
-    const node = data?.node || null;
-    const vs = node?.viewerSubscription;
-    if (!vs) {
-      // Still surface mergeStateStatus when present
-      if (node?.mergeStateStatus) {
-        return {
-          subscribed: null as any,
-          mergeStateStatus: String(node.mergeStateStatus || '') || null,
-        };
+    try {
+      const data = await apiGraphql(
+        PR_SUBSCRIPTION_AND_RULES_GQL,
+        { id: String(id) },
+        fetchImpl,
+        token,
+        ctx
+      );
+      return mapSubscriptionNode(data?.node || null, true);
+    } catch (richErr: any) {
+      if (
+        richErr?.name === 'AbortError' ||
+        /aborted|AbortError/i.test(String(richErr?.message || ''))
+      ) {
+        throw richErr;
       }
-      return null;
+      // Graceful fallback for older GHES schemas missing newer RuleParameters types
+      const data = await apiGraphql(
+        PR_SUBSCRIPTION_FALLBACK_GQL,
+        { id: String(id) },
+        fetchImpl,
+        token,
+        ctx
+      );
+      return mapSubscriptionNode(data?.node || null, false);
     }
-    const mapped = mapViewerSubscription(vs);
-    if (node?.mergeStateStatus) {
-      return {
-        ...mapped,
-        mergeStateStatus: String(node.mergeStateStatus || '') || null,
-      };
-    }
-    return mapped;
   } catch {
     return null;
   }

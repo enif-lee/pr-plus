@@ -807,7 +807,39 @@ export async function handleMessagePartB(
         message.owner,
         message.repo,
         message.number,
-        { expectedHeadSha: message.expectedHeadSha },
+        {
+          expectedHeadSha: message.expectedHeadSha,
+          updateMethod: message.updateMethod,
+          nodeId: message.nodeId,
+        },
+        fetchImpl(),
+        token, apiCtx);
+      return { ok: true, result };
+    }
+    case MSG.ENQUEUE_PULL: {
+      const token = await tokenForMessage(message);
+      if (!token) throw new Error('GitHub PAT required to enqueue pull request');
+      const result = await PRTreeFetch.enqueuePullRequest(
+        message.owner,
+        message.repo,
+        message.number,
+        {
+          expectedHeadOid: message.expectedHeadOid,
+          jump: Boolean(message.jump),
+          nodeId: message.nodeId,
+        },
+        fetchImpl(),
+        token, apiCtx);
+      return { ok: true, result };
+    }
+    case MSG.DEQUEUE_PULL: {
+      const token = await tokenForMessage(message);
+      if (!token) throw new Error('GitHub PAT required to remove pull request from merge queue');
+      const result = await PRTreeFetch.dequeuePullRequest(
+        message.owner,
+        message.repo,
+        message.number,
+        { nodeId: message.nodeId },
         fetchImpl(),
         token, apiCtx);
       return { ok: true, result };

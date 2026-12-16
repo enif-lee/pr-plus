@@ -575,11 +575,47 @@ export async function updatePullBranch(
   owner: any,
   repo: any,
   pullNumber: any,
-  { expectedHeadSha }: { expectedHeadSha?: string } = {},
+  {
+    expectedHeadSha,
+    updateMethod,
+    nodeId,
+  }: {
+    expectedHeadSha?: string;
+    updateMethod?: 'MERGE' | 'REBASE' | 'merge' | 'rebase';
+    nodeId?: string | null;
+  } = {},
   fetchImpl: any,
-  token: any
-, ctx: any = null) {
+  token: any,
+  ctx: any = null
+) {
   ctx = normalizeApiCtx(ctx);
+  const methodUpper = String(updateMethod || '')
+    .trim()
+    .toUpperCase();
+  if (methodUpper === 'REBASE') {
+    let id = nodeId;
+    if (!id) {
+      const pr = await apiJson(
+        githubRestUrl(`/repos/${owner}/${repo}/pulls/${pullNumber}`, ctx),
+        fetchImpl,
+        token
+      );
+      id = pr?.node_id;
+    }
+    if (!id) throw new Error('PR node_id unavailable for rebase branch update');
+    const input: Record<string, any> = {
+      pullRequestId: String(id),
+      updateMethod: 'REBASE',
+    };
+    if (expectedHeadSha) input.expectedHeadOid = String(expectedHeadSha);
+    return apiGraphql(
+      `mutation($input:UpdatePullRequestBranchInput!){updatePullRequestBranch(input:$input){pullRequest{id headRefOid}}}`,
+      { input },
+      fetchImpl,
+      token,
+      ctx
+    );
+  }
   const body: any = {};
   if (expectedHeadSha) body.expected_head_sha = String(expectedHeadSha);
   return apiSend(
@@ -588,6 +624,79 @@ export async function updatePullBranch(
     token,
     { method: 'PUT', body }
   );
+}
+
+/**
+ * Add a pull request to the target branch's Merge Queue (GraphQL enqueuePullRequest).
+ */
+export async function enqueuePullRequest(
+  owner: any,
+  repo: any,
+  pullNumber: any,
+  {
+    expectedHeadOid,
+    jump = false,
+    nodeId = null,
+  }: { expectedHeadOid?: string; jump?: boolean; nodeId?: string | null } = {},
+  fetchImpl: any,
+  token: any,
+  ctx: any = null
+) {
+  ctx = normalizeApiCtx(ctx);
+  let id = nodeId;
+  if (!id) {
+    const pr = await apiJson(
+      githubRestUrl(`/repos/${owner}/${repo}/pulls/${pullNumber}`, ctx),
+      fetchImpl,
+      token
+    );
+    id = pr?.node_id;
+  }
+  if (!id) throw new Error('PR node_id unavailable to enqueue pull request');
+  const input: Record<string, any> = { pullRequestId: String(id) };
+  if (expectedHeadOid) input.expectedHeadOid = String(expectedHeadOid);
+  if (jump) input.jump = true;
+  const data = await apiGraphql(
+    `mutation($input:EnqueuePullRequestInput!){enqueuePullRequest(input:$input){mergeQueueEntry{id state position estimatedTimeToMerge}}}`,
+    { input },
+    fetchImpl,
+    token,
+    ctx
+  );
+  return data?.enqueuePullRequest?.mergeQueueEntry || null;
+}
+
+/**
+ * Remove a pull request from the Merge Queue (GraphQL dequeuePullRequest).
+ */
+export async function dequeuePullRequest(
+  owner: any,
+  repo: any,
+  pullNumber: any,
+  { nodeId = null }: { nodeId?: string | null } = {},
+  fetchImpl: any,
+  token: any,
+  ctx: any = null
+) {
+  ctx = normalizeApiCtx(ctx);
+  let id = nodeId;
+  if (!id) {
+    const pr = await apiJson(
+      githubRestUrl(`/repos/${owner}/${repo}/pulls/${pullNumber}`, ctx),
+      fetchImpl,
+      token
+    );
+    id = pr?.node_id;
+  }
+  if (!id) throw new Error('PR node_id unavailable to dequeue pull request');
+  const data = await apiGraphql(
+    `mutation($input:DequeuePullRequestInput!){dequeuePullRequest(input:$input){mergeQueueEntry{id state}}}`,
+    { input: { id: String(id) } },
+    fetchImpl,
+    token,
+    ctx
+  );
+  return data?.dequeuePullRequest?.mergeQueueEntry || null;
 }
 
 /**

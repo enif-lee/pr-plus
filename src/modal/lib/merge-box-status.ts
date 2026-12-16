@@ -1,7 +1,14 @@
 /**
  * Pure merge-box status copy + primary CTA presentation from PR detail fields.
- * Mirrors GitHub's merge box role: one headline, one helper, clear CTAs.
+ * Mirrors GitHub's merge box role: one headline, one helper, clear CTAs,
+ * and full GitHub Repository Rulesets enforcement.
  */
+import {
+  evaluatePrRulesets,
+  summarizeBranchRules,
+  summarizeHeadBranchRules,
+  type PrRulesetEvaluation,
+} from './rulesets';
 
 export type MergeBoxTone =
   | 'ok'
@@ -19,12 +26,21 @@ export type MergeCtaVariant = 'ok' | 'warn' | 'danger' | 'default';
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
+export interface MergeQueueEntryInfo {
+  id?: string | null;
+  state?: string | null;
+  position?: number | null;
+  estimatedTimeToMerge?: number | null;
+}
+
 export interface MergeBoxStatus {
   kind:
     | 'merged'
     | 'closed'
     | 'draft'
     | 'blocked'
+    | 'behind'
+    | 'queued'
     | 'conflicts'
     | 'clean'
     | 'unstable'
@@ -40,7 +56,7 @@ export interface MergeBoxStatus {
   showMerge: boolean;
   /**
    * Baseline merge enablement from status alone (before bypass opt-in).
-   * For blocked+bypass-offer, this is false until the UI applies opt-in via
+   * For blocked/behind+bypass-offer, this is false until the UI applies opt-in via
    * `resolveMergePrimaryAction`.
    */
   canMerge: boolean;
@@ -52,12 +68,24 @@ export interface MergeBoxStatus {
   forceMerge: boolean;
   /**
    * Show GitHub-style "Merge without waiting for requirements… (bypass rules)"
-   * checkbox. Only for policy-blocked PRs when the viewer may admin-bypass.
+   * checkbox. Only for policy-blocked / behind PRs when the viewer may bypass.
    */
   offerBypassRules: boolean;
   /** Primary merge button visual tone — never unqualified green when blocked/warn. */
   ctaVariant: MergeCtaVariant;
   showUpdateBranch: boolean;
+  /** True when updating via rebase is allowed by head rules & rebaseability. */
+  canRebaseUpdate?: boolean;
+  /** True when required_linear_history suggests rebase over merge commit update. */
+  preferRebaseUpdate?: boolean;
+  /** True when base branch requires merging through a merge queue. */
+  useMergeQueue?: boolean;
+  /** True when PR is currently in the merge queue. */
+  inMergeQueue?: boolean;
+  /** Active merge queue entry when queued. */
+  mergeQueueEntry?: MergeQueueEntryInfo | null;
+  /** Structured GitHub Rulesets evaluation for this PR. */
+  rules?: PrRulesetEvaluation | null;
   /** 'ready' | 'draft' | null when toggle not shown */
   draftToggle: 'ready' | 'draft' | null;
   /** Merge conflicts with base — show Resolve conflicts CTA (not force-merge). */
@@ -133,6 +161,16 @@ export function canUpdateBranch(detail: any): boolean {
   if (d.merged) return false;
   if (String(d.state || 'open').toLowerCase() !== 'open') return false;
 
+  // GraphQL viewerCanUpdateBranch is authoritative when present:
+  // GitHub evaluates bypass actors, head lock/update rules, and behindness.
+  if (d.viewerCanUpdateBranch === false) return false;
+  if (d.viewerCanUpdateBranch === true) return true;
+
+  const headRules = summarizeHeadBranchRules(
+    d.headBranchRules ?? d.head_branch_rules ?? null
+  );
+  if (headRules.lockBranch || headRules.updateRestricted) return false;
+
   const behindRaw = d.behindBy ?? d.behind_by;
   if (behindRaw != null && behindRaw !== '') {
     const behindBy = Number(behindRaw);
@@ -169,38 +207,50 @@ export function canUpdateBranch(detail: any): boolean {
  * REST mergeable_state with GraphQL mergeStateStatus fallback.
  * GitHub: clean | unstable | blocked | dirty | behind | has_hooks | unknown | draft
  *
- * Prefer REST when present — GraphQL mergeStateStatus can lag or differ during
- * subscription patches; REST mergeable_state is what the merge box historically uses.
+ * Prefer concrete REST when present, but when REST reports `unknown` (still
+ * computing), fall back to concrete GraphQL `mergeStateStatus` instead of
+ * shadowing it with `unknown`.
  */
 export function effectiveMergeableState(detail: any): string {
   const d = detail || {};
   const rest = String(d.mergeableState || d.mergeable_state || '')
     .trim()
     .toLowerCase();
-  if (rest) return rest;
   const mss = String(d.mergeStateStatus || d.merge_state_status || '')
     .trim()
     .toUpperCase();
+  let gqlMapped = '';
   switch (mss) {
     case 'CLEAN':
-      return 'clean';
+      gqlMapped = 'clean';
+      break;
     case 'UNSTABLE':
-      return 'unstable';
+      gqlMapped = 'unstable';
+      break;
     case 'BLOCKED':
-      return 'blocked';
+      gqlMapped = 'blocked';
+      break;
     case 'DIRTY':
-      return 'dirty';
+      gqlMapped = 'dirty';
+      break;
     case 'BEHIND':
-      return 'behind';
+      gqlMapped = 'behind';
+      break;
     case 'HAS_HOOKS':
-      return 'has_hooks';
+      gqlMapped = 'has_hooks';
+      break;
     case 'DRAFT':
-      return 'draft';
+      gqlMapped = 'draft';
+      break;
     case 'UNKNOWN':
-      return 'unknown';
+      gqlMapped = 'unknown';
+      break;
     default:
-      return '';
+      gqlMapped = '';
   }
+  if (rest && rest !== 'unknown') return rest;
+  if (gqlMapped && gqlMapped !== 'unknown') return gqlMapped;
+  return rest || gqlMapped || '';
 }
 
 /**
@@ -335,23 +385,38 @@ export function readRepoMergeMethodFlags(detail: any): RepoMergeMethodFlags {
 }
 
 /**
- * Merge methods enabled by repository settings (Settings → General → Pull Requests).
- * When flags are unknown (all null), return all three so the UI does not hide
- * controls before settings load. When any flag is known, only methods with
- * `true` are returned (empty when the repo disabled every method).
+ * Merge methods enabled by repository settings (Settings → General → Pull Requests)
+ * intersected with active branch rulesets (`pull_request.allowed_merge_methods` and
+ * `required_linear_history` / `refUpdateRule.requiresLinearHistory`).
+ *
+ * When neither repo settings nor rulesets specify constraints, return all three so
+ * the UI does not hide controls before settings load.
  */
 export function allowedMergeMethods(detail: any): MergeMethod[] {
-  const f = readRepoMergeMethodFlags(detail);
-  const known =
+  const d = detail || {};
+  const f = readRepoMergeMethodFlags(d);
+  const repoKnown =
     f.allowMergeCommit != null ||
     f.allowSquashMerge != null ||
     f.allowRebaseMerge != null;
-  if (!known) return ['merge', 'squash', 'rebase'];
-  const out: MergeMethod[] = [];
-  if (f.allowMergeCommit === true) out.push('merge');
-  if (f.allowSquashMerge === true) out.push('squash');
-  if (f.allowRebaseMerge === true) out.push('rebase');
-  return out;
+  let methods: MergeMethod[];
+  if (!repoKnown) {
+    methods = ['merge', 'squash', 'rebase'];
+  } else {
+    methods = [];
+    if (f.allowMergeCommit === true) methods.push('merge');
+    if (f.allowSquashMerge === true) methods.push('squash');
+    if (f.allowRebaseMerge === true) methods.push('rebase');
+  }
+  const rulesSummary = summarizeBranchRules(
+    d.baseBranchRules ?? d.base_branch_rules ?? d.branchRules ?? null,
+    d.baseRefUpdateRule ?? d.base_ref_update_rule ?? null
+  );
+  if (rulesSummary.allowedMergeMethods !== null) {
+    const allowedByRules = new Set<MergeMethod>(rulesSummary.allowedMergeMethods);
+    methods = methods.filter((m) => allowedByRules.has(m));
+  }
+  return methods;
 }
 
 /** MERGE_METHODS rows allowed by the repository (order preserved). */
@@ -528,8 +593,8 @@ function checksLineFrom(d: any): string | null {
 }
 
 /**
- * When the repository has disabled every merge method, hide the merge CTA.
- * (Unknown settings → keep status as-is.)
+ * When the repository or active branch rulesets have disabled every merge method,
+ * hide the merge CTA. (Unknown settings without ruleset restrictions → keep status.)
  */
 function applyRepoMergeMethodGate(
   status: MergeBoxStatus,
@@ -537,12 +602,24 @@ function applyRepoMergeMethodGate(
 ): MergeBoxStatus {
   if (!status.showMerge) return status;
   const f = readRepoMergeMethodFlags(detail);
-  const known =
+  const repoKnown =
     f.allowMergeCommit != null ||
     f.allowSquashMerge != null ||
     f.allowRebaseMerge != null;
-  if (!known) return status;
+  const rulesSummary = summarizeBranchRules(
+    detail?.baseBranchRules ?? detail?.base_branch_rules ?? detail?.branchRules ?? null,
+    detail?.baseRefUpdateRule ?? detail?.base_ref_update_rule ?? null
+  );
+  const rulesKnown = rulesSummary.allowedMergeMethods !== null;
+  if (!repoKnown && !rulesKnown) return status;
   if (allowedMergeMethods(detail).length > 0) return status;
+  // Merge queue handles merging with its configured strategy even if direct methods
+  // are empty, but direct-merge bypass cannot run without an allowed direct method.
+  if (status.useMergeQueue) {
+    return status.offerBypassRules
+      ? { ...status, offerBypassRules: false }
+      : status;
+  }
   return {
     ...status,
     showMerge: false,
@@ -555,8 +632,9 @@ function applyRepoMergeMethodGate(
       status.kind === 'clean' || status.kind === 'unstable'
         ? 'Merging is disabled for this repository'
         : status.headline,
-    helper:
-      'All pull request merge methods are disabled in repository settings.',
+    helper: rulesKnown
+      ? 'Active repository rulesets disallow all enabled merge methods for this branch.'
+      : 'All pull request merge methods are disabled in repository settings.',
   };
 }
 
@@ -618,6 +696,41 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
     };
   }
 
+  const rulesEval = evaluatePrRulesets(d);
+  const canRebaseUpdate =
+    !rulesEval.headSummary.nonFastForwardBlocked &&
+    d.canBeRebased !== false &&
+    d.rebaseable !== false;
+  const preferRebaseUpdate =
+    rulesEval.summary.requiredLinearHistory && canRebaseUpdate;
+  const useMergeQueue = rulesEval.mergeQueueRequired;
+  const queueEntry: MergeQueueEntryInfo | null =
+    d.mergeQueueEntry && typeof d.mergeQueueEntry === 'object'
+      ? {
+          id: d.mergeQueueEntry.id ?? null,
+          state: d.mergeQueueEntry.state ?? null,
+          position:
+            d.mergeQueueEntry.position != null &&
+            Number.isFinite(Number(d.mergeQueueEntry.position))
+              ? Number(d.mergeQueueEntry.position)
+              : null,
+          estimatedTimeToMerge:
+            d.mergeQueueEntry.estimatedTimeToMerge != null &&
+            Number.isFinite(Number(d.mergeQueueEntry.estimatedTimeToMerge))
+              ? Number(d.mergeQueueEntry.estimatedTimeToMerge)
+              : null,
+        }
+      : null;
+
+  const baseRuleFields = {
+    canRebaseUpdate,
+    preferRebaseUpdate,
+    useMergeQueue,
+    inMergeQueue: false,
+    mergeQueueEntry: queueEntry,
+    rules: rulesEval,
+  };
+
   if (d.draft) {
     return {
       kind: 'draft',
@@ -633,18 +746,20 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
       ctaVariant: 'default',
       showUpdateBranch,
       draftToggle: 'ready',
+      ...baseRuleFields,
       ...emptyConflictFields(),
     };
   }
 
   // Conflicts (dirty / mergeable=false without policy "blocked") cannot be
   // force-merged via the API — only resolve conflicts. Force CTA is only for
-  // policy-blocked PRs when the viewer may bypass rules (admin).
+  // policy-blocked / behind PRs when the viewer may bypass rules.
   const isDirty = isMergeConflictState(d);
   const mergeableFlag = normalizeMergeableFlag(d);
-  // Policy block = branch protection / required checks (not optional CI noise).
-  // Never treat mergeable_state "unstable" as blocked — that is still mergeable.
-  const isPolicyBlocked = mergeableState === 'blocked';
+  const mssUpper = String(d.mergeStateStatus || d.merge_state_status || '')
+    .trim()
+    .toUpperCase();
+  const isPolicyBlocked = mergeableState === 'blocked' || mssUpper === 'BLOCKED';
   const conflictFiles = normalizeConflictFiles(d);
   const resolveConflictsUrl = buildResolveConflictsUrl(d);
 
@@ -670,12 +785,106 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
       showResolveConflicts: true,
       conflictFiles,
       resolveConflictsUrl,
+      ...baseRuleFields,
     };
   }
 
-  // GitHub: mergeable=true + unstable ≠ blocked. Only explicit blocked state
-  // (or mergeable=false without dirty) is a hard block.
-  if (isPolicyBlocked || mergeableFlag === false) {
+  // Currently queued in GitHub Merge Queue
+  if (d.isInMergeQueue === true || queueEntry != null) {
+    const pos = queueEntry?.position;
+    return {
+      kind: 'queued',
+      tone: 'ok',
+      headline:
+        pos != null
+          ? `Queued to merge (position #${pos})`
+          : 'Queued in the merge queue',
+      helper:
+        'This pull request is in the merge queue and will merge automatically once checks pass.',
+      checksLine,
+      showMerge: false,
+      canMerge: false,
+      forceMerge: false,
+      offerBypassRules: false,
+      ctaVariant: 'default',
+      showUpdateBranch: false,
+      draftToggle: null,
+      ...baseRuleFields,
+      inMergeQueue: true,
+      ...emptyConflictFields(),
+    };
+  }
+
+  // Locked (read-only) base branch rule
+  if (rulesEval.lockBranchBlocked) {
+    const canBypass = forceAllowed;
+    return applyRepoMergeMethodGate(
+      {
+        kind: 'blocked',
+        tone: 'danger',
+        headline: 'Merging is blocked',
+        helper: canBypass
+          ? 'The base branch is locked (read-only). Bypass rules below to merge anyway.'
+          : 'The base branch is locked (read-only) by a repository ruleset.',
+        checksLine,
+        showMerge: true,
+        canMerge: false,
+        forceMerge: false,
+        offerBypassRules: canBypass,
+        ctaVariant: 'default',
+        showUpdateBranch,
+        draftToggle: 'draft',
+        ...baseRuleFields,
+        ...emptyConflictFields(),
+      },
+      d
+    );
+  }
+
+  // Separate non-behind deterministic blocking ruleset violations from behind-only
+  const nonBehindBlocking = rulesEval.items.some(
+    (it) =>
+      it.blocking &&
+      it.id !== 'branch_up_to_date' &&
+      (it.status === 'fail' || it.status === 'pending')
+  );
+
+  // "Require branches to be up to date before merging" (mergeableState === 'behind'
+  // or strict_required_status_checks_policy with behindBy > 0) blocks merging until
+  // updated — never treat as clean / ready!
+  if (
+    rulesEval.behindRequired &&
+    !isPolicyBlocked &&
+    mergeableFlag !== false &&
+    !nonBehindBlocking
+  ) {
+    const canBypass = forceAllowed;
+    return applyRepoMergeMethodGate(
+      {
+        kind: 'behind',
+        tone: 'warn',
+        headline: 'This branch is out-of-date with the base branch',
+        helper: canBypass
+          ? 'Merge the latest changes from the base branch into this branch before merging, or bypass rules below.'
+          : 'Merge the latest changes from the base branch into this branch before merging.',
+        checksLine,
+        showMerge: true,
+        canMerge: false,
+        forceMerge: false,
+        offerBypassRules: canBypass,
+        ctaVariant: 'default',
+        showUpdateBranch,
+        draftToggle: 'draft',
+        ...baseRuleFields,
+        ...emptyConflictFields(),
+      },
+      d
+    );
+  }
+
+  // GitHub: mergeable=true + unstable ≠ blocked. Hard block when GitHub reports
+  // blocked, mergeable=false (without dirty), or deterministic blocking rulesets fail.
+  if (isPolicyBlocked || mergeableFlag === false || rulesEval.hasBlockingViolation) {
     const canBypass = forceAllowed;
     return applyRepoMergeMethodGate(
       {
@@ -694,6 +903,7 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
         ctaVariant: 'default',
         showUpdateBranch,
         draftToggle: 'draft',
+        ...baseRuleFields,
         ...emptyConflictFields(),
       },
       d
@@ -721,6 +931,7 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
         ctaVariant: 'default',
         showUpdateBranch,
         draftToggle: 'draft',
+        ...baseRuleFields,
         ...emptyConflictFields(),
       },
       d
@@ -748,7 +959,9 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
         tone: 'ok',
         headline: 'This branch has no conflicts with the base branch',
         // Same primary helper as clean — check failures live in MergeBoxChecks
-        helper: 'Merging can be performed automatically.',
+        helper: useMergeQueue
+          ? 'This pull request can be added to the merge queue.'
+          : 'Merging can be performed automatically.',
         checksLine,
         showMerge: true,
         canMerge: true,
@@ -757,6 +970,7 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
         ctaVariant: 'ok',
         showUpdateBranch,
         draftToggle: 'draft',
+        ...baseRuleFields,
         ...emptyConflictFields(),
       },
       d
@@ -769,7 +983,9 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
       kind: 'clean',
       tone: 'ok',
       headline: 'This branch has no conflicts with the base branch',
-      helper: 'Merging can be performed automatically.',
+      helper: useMergeQueue
+        ? 'This pull request can be added to the merge queue.'
+        : 'Merging can be performed automatically.',
       checksLine,
       showMerge: true,
       canMerge: true,
@@ -778,6 +994,7 @@ export function buildMergeBoxStatus(detail: any): MergeBoxStatus {
       ctaVariant: 'ok',
       showUpdateBranch,
       draftToggle: 'draft',
+      ...baseRuleFields,
       ...emptyConflictFields(),
     },
     d

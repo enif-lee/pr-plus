@@ -29,7 +29,11 @@ import {
   hasUnsavedModalInput,
   snapshotUnsavedModalInput,
 } from '../lib/unsaved-input';
-import { canUpdateBranch, type MergeMethod } from '../lib/merge-box-status';
+import {
+  buildMergeBoxStatus,
+  canUpdateBranch,
+  type MergeMethod,
+} from '../lib/merge-box-status';
 import { useThreadCommentsAndGap } from '../hooks/useThreadCommentsAndGap';
 import { useContextThreadActions } from '../hooks/useContextThreadActions';
 import { useSelectionKeyboard } from '../hooks/useSelectionKeyboard';
@@ -421,6 +425,8 @@ export function PrModalApp({
     onEditTitle,
     onSetDraftStage,
     onMergePr,
+    onEnqueuePr,
+    onDequeuePr,
     onUpdateBranch,
     onSubscribe,
     commitCommentListPatch,
@@ -3015,6 +3021,8 @@ export function PrModalApp({
         openBasePicker,
         onSetDraftStage,
         onMergePr,
+        onEnqueuePr,
+        onDequeuePr,
         onUpdateBranch,
         onSubscribe,
         // unsubscribe is onSubscribe(false) in the runner; no separate binding
@@ -3262,6 +3270,9 @@ export function PrModalApp({
           case 'assign-to-me':
           case 'request-review-me':
           case 'delete-head-branch': return !actionBusy;
+          case 'merge-pr':
+          case 'squash-merge':
+          case 'rebase-merge': return buildMergeBoxStatus(detail).canMerge && !actionBusy;
           case 'update-branch': return canUpdateBranch(detail) && !actionBusy;
           default: return true;
         }
@@ -4617,6 +4628,8 @@ export function PrModalApp({
             prTagsError={prTagsError}
             onRerequestReviewer={onRerequestReviewer}
             onMergePr={onMergePr}
+            onEnqueuePr={onEnqueuePr}
+            onDequeuePr={onDequeuePr}
             onUpdateBranch={onUpdateBranch}
             onDeleteHeadBranch={onDeleteHeadBranch}
             onSetDraftStage={onSetDraftStage}

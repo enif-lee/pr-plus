@@ -748,7 +748,11 @@ export async function resolvePrMergeability(
   // - blocked / dirty / unknown → compare base...head for behind_by only
   try {
     if (state === 'behind') {
-      out = { ...out, behind_by: Math.max(1, Number(out.behind_by) || 1) };
+      // Do not fabricate behind_by=1 when /compare was skipped; keep actual count
+      // if present, else null so UI shows "out-of-date" without a fake count.
+      if (out.behind_by != null && Number.isFinite(Number(out.behind_by))) {
+        out = { ...out, behind_by: Number(out.behind_by) };
+      }
     } else if (state === 'clean' || state === 'unstable' || state === 'has_hooks') {
       out = { ...out, behind_by: 0 };
     } else {

@@ -12,7 +12,7 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     onToggleDiff, toggleSidePanel, setSearchOpen, setSearchQuery, setSearchHits, setSearchHitIndex,
     setArtifactsOpen,
     toggleFullscreen, onToggleShellFullscreen, startEditTitle, startEditBody, openBasePicker, onSetDraftStage, onMergePr,
-    onUpdateBranch, onSubscribe, onUnsubscribe, openMilestonePicker, clearMilestone, onRerequestReview,
+    onEnqueuePr, onDequeuePr, onUpdateBranch, onSubscribe, onUnsubscribe, openMilestonePicker, clearMilestone, onRerequestReview,
     openReviewerPicker, openAssigneePicker, applyAddAssignees, applyAddReviewer, onRemoveReviewer, onRemoveAssignee, openLabelPicker,
     onLeaveReviewAction, onClosePr, onReopenPr, applySetLabels, detail, layoutMode, LAYOUT_DIFF,
     applyActionRef, setActionMsg, focusCommentBox, onRefresh, collapseActiveFile, expandActiveFile,
@@ -344,8 +344,14 @@ export function runPaletteCommand(d: Record<string, any>, cmd: any) {
     case 'mergePr':
       void onMergePr(p.method || 'merge');
       break;
+    case 'enqueuePr':
+      void onEnqueuePr?.();
+      break;
+    case 'dequeuePr':
+      void onDequeuePr?.();
+      break;
     case 'updateBranch':
-      void onUpdateBranch();
+      void onUpdateBranch(p.updateMethod);
       break;
     case 'subscribe':
       void onSubscribe(true);

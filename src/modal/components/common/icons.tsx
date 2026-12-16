@@ -220,11 +220,14 @@ export function IconMergeStatus({
   className?: string;
 }) {
   const cls = ['prp-octicon', className].filter(Boolean).join(' ');
-  if (kind === 'merged') return <GitMergeIcon size={size} className={cls} aria-hidden="true" />;
+  if (kind === 'merged' || kind === 'queued')
+    return <GitMergeIcon size={size} className={cls} aria-hidden="true" />;
   if (kind === 'closed')
     return <GitPullRequestClosedIcon size={size} className={cls} aria-hidden="true" />;
   if (kind === 'clean')
     return <CheckCircleFillIcon size={size} className={cls} aria-hidden="true" />;
+  if (kind === 'behind')
+    return <SyncIcon size={size} className={cls} aria-hidden="true" />;
   if (kind === 'blocked' || kind === 'conflicts')
     return <XCircleFillIcon size={size} className={cls} aria-hidden="true" />;
   if (kind === 'draft')

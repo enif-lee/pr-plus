@@ -71,11 +71,22 @@ export function mapApiPullRequest(pr: any) {
 }
 
 export function mapPrCommitRow(c: any) {
+  const verification = c?.commit?.verification;
   return {
     sha: c?.sha || '',
     message: c?.commit?.message || c?.message || '',
     author: c?.commit?.author?.name || c?.author?.login || c?.author || '',
+    authorEmail: c?.commit?.author?.email || c?.authorEmail || '',
+    committerEmail: c?.commit?.committer?.email || c?.committerEmail || '',
     date: c?.commit?.author?.date || c?.commit?.committer?.date || c?.date || '',
+    verified:
+      typeof verification?.verified === 'boolean'
+        ? verification.verified
+        : typeof c?.verified === 'boolean'
+          ? c.verified
+          : undefined,
+    verificationReason:
+      verification?.reason || c?.verificationReason || undefined,
   };
 }
 

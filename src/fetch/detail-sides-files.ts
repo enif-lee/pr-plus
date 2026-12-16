@@ -88,7 +88,7 @@ export async function fetchPrChecks(owner: any, repo: any, headSha: any, fetchIm
   // not an empty result; let the host keep its last successful snapshot.
   const [status, runs] = await Promise.all([
     apiJson(
-      `${base}/commits/${encodeURIComponent(sha)}/status?${bust()}`,
+      `${base}/commits/${encodeURIComponent(sha)}/status?per_page=100&${bust()}`,
       fetchImpl,
       token,
       noCache
@@ -124,6 +124,7 @@ export async function fetchPrChecks(owner: any, repo: any, headSha: any, fetchIm
       htmlUrl: r.html_url || '',
       startedAt: r.started_at || '',
       completedAt: r.completed_at || '',
+      appId: r.app?.id ?? null,
       appSlug: r.app?.slug || '',
       appName: r.app?.name || '',
     })),

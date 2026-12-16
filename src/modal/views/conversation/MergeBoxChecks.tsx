@@ -47,7 +47,7 @@ export function MergeBoxChecks({ checks }: { checks: any }) {
     [checks, nowMs]
   );
 
-  // Failing / working / expected open by default; successful/skipped when few
+  // Failing / working / expected open by default; skipped collapsed; successful when few
   const [open, setOpen] = useState<Record<GroupKey, boolean>>({});
 
   if (!grouped.totalCount || !grouped.groups?.length) return null;
@@ -66,7 +66,7 @@ export function MergeBoxChecks({ checks }: { checks: any }) {
     ) {
       return true;
     }
-    if (outcome === 'skipped') return count <= 5;
+    if (outcome === 'skipped') return false;
     // success: expand when short list so it matches GitHub expanded panel
     return count <= 8;
   }

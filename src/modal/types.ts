@@ -86,6 +86,37 @@ export interface PrDetail {
   mergeableState?: string | null;
   /** GraphQL mergeStateStatus (BEHIND / CLEAN / BLOCKED / …). */
   mergeStateStatus?: string | null;
+  /** GraphQL reviewDecision (APPROVED / CHANGES_REQUESTED / REVIEW_REQUIRED). */
+  reviewDecision?: string | null;
+  /** GraphQL viewerCanMergeAsAdmin (ruleset bypass + branch protection admin). */
+  viewerCanMergeAsAdmin?: boolean | null;
+  /** GraphQL viewerCanUpdateBranch (respects permissions + head rulesets). */
+  viewerCanUpdateBranch?: boolean | null;
+  /** GraphQL viewerCanDeleteHeadRef (respects permissions + head deletion rulesets). */
+  viewerCanDeleteHeadRef?: boolean | null;
+  canBeRebased?: boolean | null;
+  isMergeQueueEnabled?: boolean | null;
+  isInMergeQueue?: boolean | null;
+  mergeQueueEntry?: {
+    id?: string | null;
+    state?: string | null;
+    position?: number | null;
+    estimatedTimeToMerge?: number | null;
+  } | null;
+  mergeQueueConfig?: {
+    mergeMethod?: string | null;
+    mergingStrategy?: string | null;
+  } | null;
+  autoMergeRequest?: {
+    mergeMethod?: string | null;
+    enabledBy?: string | null;
+  } | null;
+  /** Active GitHub Ruleset rules on base branch (REST or GraphQL). */
+  baseBranchRules?: Array<Record<string, unknown>> | null;
+  /** Active GitHub Ruleset rules on head branch. */
+  headBranchRules?: Array<Record<string, unknown>> | null;
+  /** Legacy GraphQL RefUpdateRule on base branch. */
+  baseRefUpdateRule?: Record<string, unknown> | null;
   /** Base commits the head is behind (0 = current). Gates "Update branch". */
   behindBy?: number | null;
   /** Dual-modified paths (conflict candidates) when mergeable_state is dirty. */

@@ -5,7 +5,14 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@common/Button';
-import { IconCheck, IconFileDiff, IconMergeStatus } from '@common/icons';
+import {
+  IconCheck,
+  IconCheckCircleFill,
+  IconDotFill,
+  IconFileDiff,
+  IconMergeStatus,
+  IconXCircleFill,
+} from '@common/icons';
 import { ShortcutHint } from '@common/ShortcutHint';
 import { MergeBoxChecks } from './MergeBoxChecks';
 import { hasChecksData } from './ChecksPanel';
@@ -16,6 +23,7 @@ import {
   resolveMergePrimaryAction,
   type MergeMethod,
 } from '@lib/merge-box-status';
+import { annotateChecksWithRequired, type RuleEvaluationItem } from '@lib/rulesets';
 import {
   localizeDeleteHeadBranchLabel,
   localizeMergeButtonLabel,
@@ -33,6 +41,8 @@ export function MergeBox({
   boxTone,
   actionBusy,
   onMergePr,
+  onEnqueuePr = null,
+  onDequeuePr = null,
   onUpdateBranch,
   onDeleteHeadBranch,
   onSetDraftStage,
@@ -43,8 +53,10 @@ export function MergeBox({
   ms: any;
   boxTone: string;
   actionBusy?: boolean;
-  onMergePr?: (method: MergeMethod) => void;
-  onUpdateBranch?: () => void;
+  onMergePr?: (method: MergeMethod, opts?: { bypass?: boolean }) => void;
+  onEnqueuePr?: (() => void) | null;
+  onDequeuePr?: (() => void) | null;
+  onUpdateBranch?: (method?: 'merge' | 'rebase') => void;
   onDeleteHeadBranch?: (() => void) | null;
   onSetDraftStage?: (stage: string) => void;
   /** extensionPrefs.lastMergeMethod — default until the user picks on this PR. */
@@ -85,6 +97,8 @@ export function MergeBox({
     detail?.allowMergeCommit,
     detail?.allowSquashMerge,
     detail?.allowRebaseMerge,
+    detail?.baseBranchRules,
+    detail?.baseRefUpdateRule,
     detail?.number,
     preferredMergeMethod,
   ]);
@@ -109,6 +123,13 @@ export function MergeBox({
 
   const conflictFiles = Array.isArray(ms.conflictFiles) ? ms.conflictFiles : [];
   const resolveUrl = ms.resolveConflictsUrl || null;
+  const annotatedChecks = useMemo(
+    () => annotateChecksWithRequired(detail?.checks, detail),
+    [detail]
+  );
+  const ruleItems: RuleEvaluationItem[] = Array.isArray(ms?.rules?.items)
+    ? ms.rules.items
+    : [];
   const activeMethodMeta =
     methods.find((m) => m.id === mergeMethod) || methods[0] || null;
   const showMethodMenu = methods.length > 1;
@@ -211,8 +232,87 @@ export function MergeBox({
         </ul>
       ) : null}
 
-      {hasChecksData(detail.checks) ? (
-        <MergeBoxChecks checks={detail.checks} />
+      {ruleItems.length > 0 ? (() => {
+        const unmetCount = ruleItems.filter(
+          (item) => item.status === 'fail' || item.status === 'pending'
+        ).length;
+        const passCount = ruleItems.filter((item) => item.status === 'pass').length;
+        const summaryLabel =
+          unmetCount > 0
+            ? t('merge_rules_summary_unmet', {
+                unmet: unmetCount,
+                total: ruleItems.length,
+              })
+            : passCount === ruleItems.length
+              ? t('merge_rules_summary_all_met', { total: ruleItems.length })
+              : t('merge_rules_summary_count', { total: ruleItems.length });
+        const summaryTone =
+          unmetCount > 0
+            ? 'text-[var(--prp-danger)]'
+            : passCount === ruleItems.length
+              ? 'text-[var(--prp-ok)]'
+              : 'text-[var(--prp-fg-muted)]';
+        return (
+          <div
+            className="prp-merge-box__rules-card overflow-hidden rounded-lg border border-[var(--prp-border-muted)] bg-[var(--prp-bg)]"
+            role="region"
+            aria-label={t('merge_aria_rules')}
+            data-prp-merge-rules="1"
+          >
+            <div className="prp-merge-box__rules-head flex items-center justify-between gap-2 border-b border-[var(--prp-border-muted)] bg-[var(--prp-bg-muted)] px-3 py-1.5">
+              <span className="text-xs font-semibold text-[var(--prp-fg)]">
+                {t('merge_rules_title')}
+              </span>
+              <span className={`text-[11px] font-medium ${summaryTone}`}>
+                {summaryLabel}
+              </span>
+            </div>
+            <ul className="prp-merge-box__rules m-0 flex list-none flex-col divide-y divide-[var(--prp-border-muted)] p-0">
+              {ruleItems.map((item) => {
+                const iconColor =
+                  item.status === 'pass'
+                    ? 'text-[var(--prp-ok)]'
+                    : item.status === 'fail'
+                      ? 'text-[var(--prp-danger)]'
+                      : item.status === 'pending'
+                        ? 'text-[var(--prp-warn)]'
+                        : 'text-[var(--prp-fg-muted)]';
+                const textColor =
+                  item.status === 'info'
+                    ? 'text-[var(--prp-fg-muted)]'
+                    : 'text-[var(--prp-fg)]';
+                return (
+                  <li
+                    key={item.id}
+                    className={`prp-merge-box__rule prp-merge-box__rule--${item.status} flex min-w-0 items-start gap-2.5 px-3 py-2 text-[12.5px] leading-snug`}
+                    data-rule-id={item.id}
+                    data-rule-status={item.status}
+                  >
+                    <span
+                      className={`prp-merge-box__rule-icon prp-merge-box__rule-icon--${item.status} ${iconColor} mt-0.5 inline-flex shrink-0 items-center justify-center`}
+                      aria-hidden="true"
+                    >
+                      {item.status === 'pass' ? (
+                        <IconCheckCircleFill size={14} />
+                      ) : item.status === 'fail' ? (
+                        <IconXCircleFill size={14} />
+                      ) : (
+                        <IconDotFill size={14} />
+                      )}
+                    </span>
+                    <span className={`prp-merge-box__rule-text ${textColor} min-w-0 flex-1`}>
+                      {t(item.messageKey, item.params || null)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })() : null}
+
+      {hasChecksData(annotatedChecks) ? (
+        <MergeBoxChecks checks={annotatedChecks} />
       ) : checksLine ? (
         <p className="prp-merge-box__checks-line prp-muted m-0 mt-1.5 text-xs">
           {checksLine}
@@ -260,7 +360,29 @@ export function MergeBox({
           ) : null}
 
           <div className="prp-merge-box__actions-row flex flex-wrap items-center gap-2">
-          {ms.showMerge && methods.length > 0 ? (
+          {ms.inMergeQueue && onDequeuePr ? (
+            <Button
+              size="sm"
+              variant="default"
+              disabled={actionBusy}
+              onClick={() => onDequeuePr?.()}
+              data-prp-dequeue-pr="1"
+            >
+              {t('cta_remove_from_queue')}
+            </Button>
+          ) : null}
+
+          {ms.showMerge && ms.useMergeQueue && !bypassRulesAccepted ? (
+            <Button
+              variant={primaryAction.mergeEnabled ? 'ok' : 'default'}
+              disabled={actionBusy || !primaryAction.mergeEnabled}
+              onClick={() => onEnqueuePr?.()}
+              data-prp-enqueue-pr="1"
+              data-can-merge={primaryAction.mergeEnabled ? '1' : '0'}
+            >
+              {t('cta_merge_when_ready')}
+            </Button>
+          ) : ms.showMerge && methods.length > 0 ? (
             <div
               className={`prp-merge-method prp-merge-method--${primaryAction.ctaVariant || 'default'} relative inline-flex flex-col items-stretch${
                 primaryAction.bypassWording || primaryAction.forceWording
@@ -291,7 +413,11 @@ export function MergeBox({
                     (primaryAction.mergeEnabled ? 'ok' : 'default')
                   }
                   disabled={actionBusy || !primaryAction.mergeEnabled}
-                  onClick={() => onMergePr?.(normalizeMergeMethod(mergeMethod))}
+                  onClick={() =>
+                    onMergePr?.(normalizeMergeMethod(mergeMethod), {
+                      bypass: bypassRulesAccepted,
+                    })
+                  }
                   title={
                     primaryAction.bypassWording
                       ? t('cta_bypass_rules')
@@ -368,12 +494,32 @@ export function MergeBox({
           ) : null}
 
           {ms.showUpdateBranch ? (
-            <span className="prp-opt-hint-host">
-              <ShortcutHint label="⌥⇧U" />
-              <Button size="sm" disabled={actionBusy} onClick={onUpdateBranch} shortcut="⌥⇧U">
-                {t('cta_update_branch')}
-              </Button>
-            </span>
+            <>
+              <span className="prp-opt-hint-host">
+                <ShortcutHint label="⌥⇧U" />
+                <Button
+                  size="sm"
+                  variant={ms.kind === 'behind' ? 'primary' : 'default'}
+                  disabled={actionBusy}
+                  onClick={() => onUpdateBranch?.('merge')}
+                  shortcut="⌥⇧U"
+                  data-prp-update-branch="1"
+                >
+                  {t('cta_update_branch')}
+                </Button>
+              </span>
+              {ms.preferRebaseUpdate ? (
+                <Button
+                  size="sm"
+                  variant="default"
+                  disabled={actionBusy}
+                  onClick={() => onUpdateBranch?.('rebase')}
+                  data-prp-update-branch-rebase="1"
+                >
+                  {t('cta_update_branch_rebase')}
+                </Button>
+              ) : null}
+            </>
           ) : null}
 
           {ms.draftToggle === 'ready' ? (

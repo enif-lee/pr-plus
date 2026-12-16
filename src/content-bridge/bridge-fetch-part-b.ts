@@ -682,16 +682,56 @@ async addAssignees(owner: any, repo: any, number: any, assignees: any) {
     }
     return res.result;
   },
-  async updatePullBranch(owner: any, repo: any, number: any, expectedHeadSha: any) {
+  async updatePullBranch(
+    owner: any,
+    repo: any,
+    number: any,
+    expectedHeadSha: any,
+    opts: any = {}
+  ) {
     const res = await send({
       type: MSG.UPDATE_BRANCH,
       owner,
       repo,
       number,
       expectedHeadSha,
+      updateMethod: opts?.updateMethod,
+      nodeId: opts?.nodeId,
     });
     if (!res?.ok) {
       const err = new Error(res?.error || 'Failed to update branch');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.result;
+  },
+  async enqueuePullRequest(owner: any, repo: any, number: any, opts: any = {}) {
+    const res = await send({
+      type: MSG.ENQUEUE_PULL,
+      owner,
+      repo,
+      number,
+      expectedHeadOid: opts?.expectedHeadOid,
+      jump: Boolean(opts?.jump),
+      nodeId: opts?.nodeId,
+    });
+    if (!res?.ok) {
+      const err = new Error(res?.error || 'Failed to add pull request to merge queue');
+      err.status = res?.status;
+      throw err;
+    }
+    return res.result;
+  },
+  async dequeuePullRequest(owner: any, repo: any, number: any, opts: any = {}) {
+    const res = await send({
+      type: MSG.DEQUEUE_PULL,
+      owner,
+      repo,
+      number,
+      nodeId: opts?.nodeId,
+    });
+    if (!res?.ok) {
+      const err = new Error(res?.error || 'Failed to remove pull request from merge queue');
       err.status = res?.status;
       throw err;
     }

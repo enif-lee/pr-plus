@@ -56,8 +56,24 @@ export const META_KEYS = [
   'allowMergeCommit',
   'allowSquashMerge',
   'allowRebaseMerge',
-  /** REST repo.permissions.admin → merge-box bypass-rules opt-in */
+  /** REST repo.permissions.admin or GraphQL PullRequest.viewerCanMergeAsAdmin */
   'viewerCanMergeAsAdmin',
+  /** GraphQL PR reviewDecision (APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED) */
+  'reviewDecision',
+  /** GraphQL viewer branch update / delete permissions */
+  'viewerCanUpdateBranch',
+  'viewerCanDeleteHeadRef',
+  'canBeRebased',
+  /** Merge queue & auto-merge state */
+  'isMergeQueueEnabled',
+  'isInMergeQueue',
+  'mergeQueueEntry',
+  'mergeQueueConfig',
+  'autoMergeRequest',
+  /** Active GitHub Repository Rulesets + RefUpdateRule on base & head branches */
+  'baseBranchRules',
+  'headBranchRules',
+  'baseRefUpdateRule',
   'createdAt',
   'updatedAt',
   'additions',

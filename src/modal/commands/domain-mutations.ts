@@ -29,6 +29,7 @@ import {
   confirmGateProceed,
 } from '../lib/confirm-gate';
 import {
+  buildMergeBoxStatus,
   canUpdateBranch,
   coerceMergeMethod,
 } from '../lib/merge-box-status';
@@ -233,6 +234,8 @@ export function installPrModalMutations(d: Record<string, any>) {
   /** Host-data-first domain paint: detailRef + narrow onPatchDetail only (no localDetail SoT). */
   const DOMAIN_DETAIL_KEYS = [
     'title', 'body', 'draft', 'state', 'merged', 'mergeable', 'mergeableState', 'mergeStateStatus',
+    'behindBy', 'reviewDecision', 'viewerCanMergeAsAdmin', 'viewerCanUpdateBranch',
+    'viewerCanDeleteHeadRef', 'isInMergeQueue', 'mergeQueueEntry',
     'assignees', 'labels', 'requestedReviewers', 'milestone', 'baseRef', 'baseSha', 'headRef', 'headSha',
     'subscribed', 'avatarUrls', 'bodyReactions', 'comments', 'commentsMeta', 'timelineEvents',
     'reviewComments', 'reviewThreads', 'reviewCommentsMeta', 'reviewThreadsMeta', 'viewerPendingReview',
@@ -1591,7 +1594,10 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionBusy(false);
     }
   }
-  async function onMergePr(method = 'merge') {
+  async function onMergePr(
+    method = 'merge',
+    opts: { bypass?: boolean } = {}
+  ) {
     const snap = d.detailRef.current || d.detail;
     if (!snap) return;
     const identity = currentPrKey(snap);
@@ -1599,15 +1605,53 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('Already merged.');
       return;
     }
+    if (String(snap.state || 'open').trim().toLowerCase() !== 'open') {
+      d.setActionMsg('Pull request is closed. Reopen it before merging.');
+      return;
+    }
     if (snap.draft) {
       d.setActionMsg('Cannot merge a draft PR. Mark ready for review first.');
       return;
     }
-    // Respect repository Settings → Pull Requests merge methods.
+    // Enforce GitHub Rulesets & merge-box gate so shortcuts/palette cannot
+    // silently bypass "Require branches to be up to date" or other branch rules.
+    const ms = buildMergeBoxStatus(snap);
+    const bypassAccepted = Boolean(opts?.bypass && ms.offerBypassRules);
+    if (ms.kind === 'queued') {
+      d.setActionMsg('This pull request is already in the merge queue.');
+      return;
+    }
+    if (ms.kind === 'conflicts') {
+      d.setActionMsg('This branch has conflicts that must be resolved before merging.');
+      return;
+    }
+    if (ms.kind === 'behind' && !bypassAccepted) {
+      d.setActionMsg(
+        'This branch is out-of-date with the base branch. Update the branch before merging.'
+      );
+      return;
+    }
+    if (ms.kind === 'blocked' && !bypassAccepted) {
+      d.setActionMsg('Merging is blocked by repository rules.');
+      return;
+    }
+    const hasExplicitUnknown =
+      String(snap.mergeableState || '').toLowerCase() === 'unknown' ||
+      String(snap.mergeStateStatus || '').toUpperCase() === 'UNKNOWN';
+    if (ms.kind === 'unknown' && hasExplicitUnknown && !bypassAccepted) {
+      d.setActionMsg('Mergeability is still being calculated. Try again in a moment.');
+      return;
+    }
+    if (ms.useMergeQueue && !bypassAccepted) {
+      await onEnqueuePr();
+      return;
+    }
+    // Respect repository Settings → Pull Requests + branch ruleset allowed_merge_methods
+    // + required_linear_history.
     const m = coerceMergeMethod(snap, method);
     if (!m) {
       d.setActionMsg(
-        'No merge methods are enabled for this repository (check Settings → Pull Requests).'
+        'No merge methods are enabled for this branch (check repository settings and rulesets).'
       );
       return;
     }
@@ -1640,11 +1684,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       // Stay open so Merge box can offer optional delete head branch.
       // Mirror draft path: host write-through + post-refresh re-assert so SWR/IDB
       // and open-list stack do not resurrect pre-merge status.
+      // Reset viewerCanDeleteHeadRef to null: while OPEN GitHub reports false,
+      // then flips to true post-merge; clearing it lets the Delete branch CTA
+      // appear immediately until onRefresh settles the post-merge permission.
       const mergedPatch = {
         merged: true,
         state: 'closed',
         mergeable: false,
         draft: false,
+        viewerCanDeleteHeadRef: null as boolean | null,
       };
       const applyMerged = () => {
         if (!isSamePr(identity)) return;
@@ -1669,7 +1717,105 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionBusy(false);
     }
   }
-  async function onUpdateBranch() {
+  async function onEnqueuePr() {
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
+    if (snap.merged || snap.draft) return;
+    if (
+      !confirmGateProceed(
+        await d.requestConfirm({
+          title: 'Add to merge queue?',
+          message: `Add PR #${snap.number} to the merge queue for ${snap.baseRef || 'base'}?`,
+          confirmLabel: 'Merge when ready',
+          tone: 'warn',
+        })
+      )
+    ) {
+      return;
+    }
+    if (!isSamePr(identity)) return;
+    d.setActionBusy(true);
+    d.setActionMsg('');
+    try {
+      const api = globalThis.PRTreeFetch;
+      if (!api?.enqueuePullRequest) throw new Error('Merge queue API unavailable');
+      const entry = await api.enqueuePullRequest(snap.owner, snap.repo, snap.number, {
+        expectedHeadOid: snap.headSha || undefined,
+        nodeId: snap.nodeId || null,
+      });
+      if (!isSamePr(identity)) return;
+      const queuedPatch = {
+        isInMergeQueue: true,
+        mergeQueueEntry: entry || { state: 'QUEUED', position: null },
+      };
+      if (
+        applyDomainDetail((prev: any) => (prev ? { ...prev, ...queuedPatch } : prev))
+          .status === 'skipped'
+      ) {
+        void patchHostDetail(queuedPatch);
+      }
+      d.setActionMsg('Added to merge queue.');
+      try {
+        await d.onRefresh?.();
+      } catch {
+        /* best-effort */
+      }
+    } catch (err) {
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
+    } finally {
+      d.setActionBusy(false);
+    }
+  }
+  async function onDequeuePr() {
+    const snap = d.detailRef.current || d.detail;
+    if (!snap) return;
+    const identity = currentPrKey(snap);
+    if (
+      !confirmGateProceed(
+        await d.requestConfirm({
+          title: 'Remove from merge queue?',
+          message: `Remove PR #${snap.number} from the merge queue?`,
+          confirmLabel: 'Remove from queue',
+          tone: 'warn',
+        })
+      )
+    ) {
+      return;
+    }
+    if (!isSamePr(identity)) return;
+    d.setActionBusy(true);
+    d.setActionMsg('');
+    try {
+      const api = globalThis.PRTreeFetch;
+      if (!api?.dequeuePullRequest) throw new Error('Merge queue API unavailable');
+      await api.dequeuePullRequest(snap.owner, snap.repo, snap.number, {
+        nodeId: snap.nodeId || null,
+      });
+      if (!isSamePr(identity)) return;
+      const dequeuedPatch = {
+        isInMergeQueue: false,
+        mergeQueueEntry: null as any,
+      };
+      if (
+        applyDomainDetail((prev: any) => (prev ? { ...prev, ...dequeuedPatch } : prev))
+          .status === 'skipped'
+      ) {
+        void patchHostDetail(dequeuedPatch);
+      }
+      d.setActionMsg('Removed from merge queue.');
+      try {
+        await d.onRefresh?.();
+      } catch {
+        /* best-effort */
+      }
+    } catch (err) {
+      if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
+    } finally {
+      d.setActionBusy(false);
+    }
+  }
+  async function onUpdateBranch(updateMethod?: 'merge' | 'rebase') {
     const snap = d.detailRef.current || d.detail;
     if (!snap) return;
     const identity = currentPrKey(snap);
@@ -1678,12 +1824,15 @@ export function installPrModalMutations(d: Record<string, any>) {
       d.setActionMsg('Branch is already up to date with base.');
       return;
     }
+    const useRebase = updateMethod === 'rebase';
     if (
       !confirmGateProceed(
         await d.requestConfirm({
-          title: 'Update branch?',
-          message: `Update branch ${snap.headRef} with latest ${snap.baseRef}?`,
-          confirmLabel: 'Update branch',
+          title: useRebase ? 'Update branch with rebase?' : 'Update branch?',
+          message: useRebase
+            ? `Rebase branch ${snap.headRef} onto latest ${snap.baseRef}?`
+            : `Update branch ${snap.headRef} with latest ${snap.baseRef}?`,
+          confirmLabel: useRebase ? 'Update with rebase' : 'Update branch',
           tone: 'warn',
         })
       )
@@ -1700,10 +1849,11 @@ export function installPrModalMutations(d: Record<string, any>) {
         snap.owner,
         snap.repo,
         snap.number,
-        snap.headSha
+        snap.headSha,
+        useRebase ? { updateMethod: 'REBASE', nodeId: snap.nodeId || null } : undefined
       );
       if (!isSamePr(identity)) return;
-      d.setActionMsg('Branch updated from base.');
+      d.setActionMsg(useRebase ? 'Branch rebased onto base.' : 'Branch updated from base.');
       await d.onRefresh?.();
     } catch (err) {
       if (isSamePr(identity)) d.setActionMsg(err?.message || String(err));
@@ -2030,6 +2180,8 @@ export function installPrModalMutations(d: Record<string, any>) {
     onEditTitle,
     onSetDraftStage,
     onMergePr,
+    onEnqueuePr,
+    onDequeuePr,
     onUpdateBranch,
     onSubscribe,
     commitCommentListPatch,

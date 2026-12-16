@@ -42,6 +42,7 @@ import {
   fetchReviewThreadsPage,
 } from './review-threads-page';
 import {
+  fetchBranchRulesRest,
   fetchPullRequestSubscription,
   fetchViewerLogin,
 } from './viewer';
@@ -563,6 +564,48 @@ export async function fetchPrDetail(
     pr = resolvedPr;
     subscription = resolvedSub;
     pendingBundle = resolvedPending;
+
+    // GraphQL PullRequest.viewerCanMergeAsAdmin evaluates ruleset bypass actors
+    // + branch protection admin rules accurately (unlike REST repo.permissions.admin).
+    if (typeof subscription?.viewerCanMergeAsAdmin === 'boolean') {
+      viewerCanMergeAsAdmin = subscription.viewerCanMergeAsAdmin;
+    }
+
+    // REST fallback for active branch rules when GraphQL didn't return them
+    // (unauthenticated public repos or older GHES schemas).
+    if (
+      !pr.merged &&
+      String(pr.state || '').toLowerCase() === 'open' &&
+      pr.base?.ref &&
+      !Array.isArray(subscription?.baseBranchRules)
+    ) {
+      const restRules = await fetchBranchRulesRest(
+        pr.base?.repo?.owner?.login || owner,
+        pr.base?.repo?.name || repo,
+        pr.base.ref,
+        fetchImpl,
+        token,
+        ctx
+      );
+      if (Array.isArray(restRules)) {
+        subscription = {
+          ...(subscription || {}),
+          baseBranchRules: restRules,
+        };
+      }
+    }
+
+    // Reconcile stale behind_by=0 with GraphQL BEHIND / viewerCanUpdateBranch.
+    // Clear 0 → null rather than fabricating a fake commit count (1).
+    if (
+      !pr.merged &&
+      String(pr.state || '').toLowerCase() === 'open' &&
+      (String(subscription?.mergeStateStatus || '').toUpperCase() === 'BEHIND' ||
+        subscription?.viewerCanUpdateBranch === true) &&
+      Number(pr.behind_by) === 0
+    ) {
+      pr = { ...pr, behind_by: null };
+    }
   }
 
   const reviewThreads = reviewThreadBundle?.threads || [];
@@ -715,10 +758,69 @@ export async function fetchPrDetail(
     // merged_at alone is enough when `merged` is omitted on slim payloads.
     merged: Boolean(pr.merged) || Boolean(pr.merged_at),
     mergedAt: pr.merged_at || null,
-    mergeable: pr.mergeable,
+    mergeable:
+      pr.mergeable != null
+        ? pr.mergeable
+        : subscription?.mergeable === 'MERGEABLE'
+          ? true
+          : subscription?.mergeable === 'CONFLICTING'
+            ? false
+            : pr.mergeable,
     mergeableState: pr.mergeable_state || null,
     /** GraphQL mergeStateStatus when available (BEHIND / CLEAN / BLOCKED / …). */
     mergeStateStatus,
+    reviewDecision: fastIdentityOnly
+      ? (undefined as any)
+      : subscription && subscription.reviewDecision !== undefined
+        ? subscription.reviewDecision
+        : null,
+    viewerCanUpdateBranch: fastIdentityOnly
+      ? (undefined as any)
+      : typeof subscription?.viewerCanUpdateBranch === 'boolean'
+        ? subscription.viewerCanUpdateBranch
+        : null,
+    viewerCanDeleteHeadRef: fastIdentityOnly
+      ? (undefined as any)
+      : typeof subscription?.viewerCanDeleteHeadRef === 'boolean'
+        ? subscription.viewerCanDeleteHeadRef
+        : null,
+    canBeRebased: fastIdentityOnly
+      ? (undefined as any)
+      : typeof subscription?.canBeRebased === 'boolean'
+        ? subscription.canBeRebased
+        : pr.rebaseable ?? null,
+    isMergeQueueEnabled: fastIdentityOnly
+      ? (undefined as any)
+      : typeof subscription?.isMergeQueueEnabled === 'boolean'
+        ? subscription.isMergeQueueEnabled
+        : null,
+    isInMergeQueue: fastIdentityOnly
+      ? (undefined as any)
+      : typeof subscription?.isInMergeQueue === 'boolean'
+        ? subscription.isInMergeQueue
+        : null,
+    mergeQueueEntry: fastIdentityOnly
+      ? (undefined as any)
+      : subscription?.mergeQueueEntry ?? null,
+    mergeQueueConfig: fastIdentityOnly
+      ? (undefined as any)
+      : subscription?.mergeQueueConfig ?? null,
+    autoMergeRequest: fastIdentityOnly
+      ? (undefined as any)
+      : subscription?.autoMergeRequest ?? null,
+    baseBranchRules: fastIdentityOnly
+      ? (undefined as any)
+      : Array.isArray(subscription?.baseBranchRules)
+        ? subscription.baseBranchRules
+        : null,
+    headBranchRules: fastIdentityOnly
+      ? (undefined as any)
+      : Array.isArray(subscription?.headBranchRules)
+        ? subscription.headBranchRules
+        : null,
+    baseRefUpdateRule: fastIdentityOnly
+      ? (undefined as any)
+      : subscription?.baseRefUpdateRule ?? null,
     /**
      * How many base commits the head is behind (0 = up to date).
      * Used to show "Update branch" only when GitHub can actually update.

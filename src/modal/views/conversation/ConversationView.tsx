@@ -176,6 +176,8 @@ function ConversationViewImpl(props: any) {
     prTagsError = null,
     onRerequestReviewer = null,
     onMergePr,
+    onEnqueuePr = null,
+    onDequeuePr = null,
     onUpdateBranch,
     onDeleteHeadBranch = null,
     onSetDraftStage,
@@ -2269,6 +2271,8 @@ function ConversationViewImpl(props: any) {
               boxTone={boxTone}
               actionBusy={actionBusy}
               onMergePr={onMergePr}
+              onEnqueuePr={onEnqueuePr}
+              onDequeuePr={onDequeuePr}
               onUpdateBranch={onUpdateBranch}
               onDeleteHeadBranch={onDeleteHeadBranch}
               onSetDraftStage={onSetDraftStage}

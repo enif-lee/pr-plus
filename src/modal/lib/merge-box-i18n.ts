@@ -36,15 +36,18 @@ export function mergeBoxLocalizedCopy(
     tFn(localeOrT, key, subs);
   const kind = String(ms?.kind || '');
 
-  // Repo disabled every merge method (kind stays clean/unstable but CTA hidden).
+  // Repo or ruleset disabled every merge method (kind stays clean/unstable but CTA hidden).
   if (
     (kind === 'clean' || kind === 'unstable') &&
     !ms?.showMerge &&
     !ms?.canMerge
   ) {
+    const byRules = Boolean(ms?.rules?.summary?.allowedMergeMethods !== null && ms?.rules?.summary?.allowedMergeMethods !== undefined);
     return {
       headline: t('merge_status_disabled_headline'),
-      helper: t('merge_status_disabled_helper'),
+      helper: byRules
+        ? t('merge_status_disabled_rules_helper')
+        : t('merge_status_disabled_helper'),
       conflictsFilesNote: '',
     };
   }
@@ -79,14 +82,49 @@ export function mergeBoxLocalizedCopy(
         conflictsFilesNote: filesNote,
       };
     }
-    case 'blocked':
+    case 'behind':
       return {
-        headline: t('merge_status_blocked_headline'),
-        helper: ms?.offerBypassRules
-          ? t('merge_status_blocked_helper_admin')
-          : t('merge_status_blocked_helper'),
+        headline: t('merge_status_behind_headline'),
+        helper:
+          !ms?.showMerge && !ms?.canMerge
+            ? ms?.rules?.summary?.allowedMergeMethods != null
+              ? t('merge_status_disabled_rules_helper')
+              : t('merge_status_disabled_helper')
+            : ms?.offerBypassRules
+              ? t('merge_status_behind_helper_admin')
+              : t('merge_status_behind_helper'),
         conflictsFilesNote: '',
       };
+    case 'queued': {
+      const pos = ms?.mergeQueueEntry?.position;
+      return {
+        headline:
+          pos != null
+            ? t('merge_status_queued_headline_pos', { position: pos })
+            : t('merge_status_queued_headline'),
+        helper: t('merge_status_queued_helper'),
+        conflictsFilesNote: '',
+      };
+    }
+    case 'blocked': {
+      const isLocked = Boolean(ms?.rules?.lockBranchBlocked);
+      return {
+        headline: t('merge_status_blocked_headline'),
+        helper:
+          !ms?.showMerge && !ms?.canMerge
+            ? ms?.rules?.summary?.allowedMergeMethods != null
+              ? t('merge_status_disabled_rules_helper')
+              : t('merge_status_disabled_helper')
+            : isLocked
+              ? ms?.offerBypassRules
+                ? t('merge_status_locked_helper_admin')
+                : t('merge_status_locked_helper')
+              : ms?.offerBypassRules
+                ? t('merge_status_blocked_helper_admin')
+                : t('merge_status_blocked_helper'),
+        conflictsFilesNote: '',
+      };
+    }
     case 'unknown':
       return {
         headline: t('merge_status_unknown_headline'),
@@ -97,7 +135,9 @@ export function mergeBoxLocalizedCopy(
     case 'clean':
       return {
         headline: t('merge_no_conflicts'),
-        helper: t('merge_status_clean_helper'),
+        helper: ms?.useMergeQueue
+          ? t('merge_status_clean_queue_helper')
+          : t('merge_status_clean_helper'),
         conflictsFilesNote: '',
       };
     default:

@@ -1,6 +1,7 @@
 /**
  * Post-merge optional delete head branch — pure gates + request builders.
  */
+import { summarizeHeadBranchRules } from './rulesets';
 
 export type DeleteHeadBranchTarget = {
   owner: string;
@@ -21,6 +22,14 @@ export function shouldShowDeleteHeadBranch(detail: any): boolean {
   const d = detail || {};
   if (!d.merged) return false;
   if (d.headBranchDeleted === true || d.headRefDeleted === true) return false;
+  // GraphQL viewerCanDeleteHeadRef is authoritative (accounts for bypass actors)
+  if (d.viewerCanDeleteHeadRef === false) return false;
+  if (d.viewerCanDeleteHeadRef !== true) {
+    const headRules = summarizeHeadBranchRules(
+      d.headBranchRules ?? d.head_branch_rules ?? null
+    );
+    if (headRules.deletionRestricted || headRules.lockBranch) return false;
+  }
   const branch = String(d.headRef || d.head_ref || '')
     .trim()
     .replace(/^refs\/heads\//, '');
