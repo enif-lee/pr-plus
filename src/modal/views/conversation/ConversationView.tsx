@@ -263,9 +263,9 @@ function ConversationViewImpl(props: any) {
    * Sidebar lists remount per PR: their search text, "show all" and lazy
    * first-open load (commits / files / tags) belong to one PR.
    */
-  const asidePrKey = `${detail?.owner || ''}/${detail?.repo || ''}#${detail?.number || ''}`;
+  const prKey = `${detail?.owner || ''}/${detail?.repo || ''}#${detail?.number || ''}`;
   /** Same deps as the shell's commit/file load latch reset (useEnsureDiffLoads). */
-  const asideLoadKey = `${asidePrKey}:${detail?.headSha || ''}:${detail?.baseSha || ''}:${
+  const asideLoadKey = `${prKey}:${detail?.headSha || ''}:${detail?.baseSha || ''}:${
     detail?.baseRef || ''
   }:${detail?.headRef || ''}`;
   const resolvedHasViewerPending =
@@ -2456,7 +2456,8 @@ function ConversationViewImpl(props: any) {
           <VirtualConversationList
             // New PR (stack hop / switch) starts at the top with fresh row
             // heights; the same PR keeps scroll across layout switches.
-            key={`${detail.owner || ''}/${detail.repo || ''}#${detail.number || ''}`}
+            key={prKey}
+            prKey={prKey}
             paged={paged}
             reviewThreadsMeta={reviewThreadsMeta}
             canLoadMore={typeof onLoadMoreReviewThreads === 'function'}
@@ -2861,7 +2862,7 @@ function ConversationViewImpl(props: any) {
           </AsideSection>
         ) : null}
         <AsideSection
-          key={`tags:${asidePrKey}`}
+          key={`tags:${prKey}`}
           data-prp-aside-section="tags"
           title={`${t('meta_tags')}${
             Array.isArray(prTags) && prTags.length ? ` (${prTags.length})` : ''
@@ -2872,7 +2873,7 @@ function ConversationViewImpl(props: any) {
             Boolean(prTagsLoading) && !(Array.isArray(prTags) && prTags.length)
           }
           needsLoad={prTags == null}
-          loadKey={asidePrKey}
+          loadKey={prKey}
           onLoad={() => {
             if (typeof onEnsurePrTags === 'function') void onEnsurePrTags();
           }}
@@ -2886,7 +2887,7 @@ function ConversationViewImpl(props: any) {
           />
         </AsideSection>
         <AsideSection
-          key={`commits:${asidePrKey}`}
+          key={`commits:${prKey}`}
           data-prp-aside-section="commits"
           title={`Commits${
             detail.commitsCount != null
@@ -2919,7 +2920,7 @@ function ConversationViewImpl(props: any) {
           />
         </AsideSection>
         <AsideSection
-          key={`files:${asidePrKey}`}
+          key={`files:${prKey}`}
           data-prp-aside-section="files"
           title={`Files${
             detail.changedFiles != null

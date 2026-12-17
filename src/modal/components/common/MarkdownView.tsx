@@ -132,6 +132,34 @@ function mountCachedVideos(segment: HTMLElement) {
   };
 }
 
+// Reserve the intrinsic size before paint when virtualization remounts an
+// image. Keep author dimensions, and let max-width / height:auto scale it.
+const imageSizes = new Map<string, { width: number; height: number }>();
+
+function reserveImageSizes(segment: HTMLElement) {
+  const remember = (img: HTMLImageElement) => {
+    const { naturalWidth: width, naturalHeight: height } = img;
+    if (!width || !height) return;
+    imageSizes.set(img.src, { width, height });
+    if (imageSizes.size > 512) imageSizes.delete(imageSizes.keys().next().value!);
+  };
+  const onLoad = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) remember(event.target);
+  };
+  segment.addEventListener('load', onLoad, true);
+  for (const img of segment.querySelectorAll<HTMLImageElement>('img[src]')) {
+    if (img.complete) {
+      remember(img);
+      continue;
+    }
+    const size = imageSizes.get(img.src);
+    if (!size || img.hasAttribute('height')) continue;
+    if (!img.hasAttribute('width')) img.width = size.width;
+    img.style.aspectRatio = `auto ${size.width} / ${size.height}`;
+  }
+  return () => segment.removeEventListener('load', onLoad, true);
+}
+
 // React 19 writes a fresh dangerouslySetInnerHTML object back to the DOM on
 // every render. Keep identical HTML mounted so video playback/fullscreen state
 // survives virtual-row height updates; changed HTML still renders normally.
@@ -139,7 +167,13 @@ const MdHtmlSegment = memo(function MdHtmlSegment({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const segment = ref.current;
-    return segment ? mountCachedVideos(segment) : undefined;
+    if (!segment) return undefined;
+    const releaseImages = reserveImageSizes(segment);
+    const releaseVideos = mountCachedVideos(segment);
+    return () => {
+      releaseImages();
+      releaseVideos?.();
+    };
   }, [html]);
   return (
     <div

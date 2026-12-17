@@ -262,21 +262,5 @@
   line-height: 1.35;
 }
 
-@media (max-width: 840px) {
-  .prp-conversation__splitter {
-    display: none;
-  }
-  .prp-aside-collapse-btn {
-    /* Stacked layout: pin control to the top-right of the rail */
-    position: absolute;
-    left: auto;
-    right: 8px;
-    top: 8px;
-    transform: none;
-  }
-  .prp-conversation__aside {
-    position: relative;
-  }
-}
 
 /* AsideSection chrome moved to components/common/AsideSection.css (sibling residual). */

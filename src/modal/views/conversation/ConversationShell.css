@@ -132,6 +132,8 @@
 }
 
 .prp-conversation-virtual {
+  /* VirtualConversationList owns both row and in-row image anchoring. */
+  overflow-anchor: none;
   height: 100%;
   width: 100%;
   margin: 0;
@@ -323,18 +325,4 @@
 .prp-conversation__aside-host--collapsed .prp-conversation__aside {
   /* The visible panel starts at the splitter hairline, half a track to the left. */
   padding: 12px calc(4px + var(--prp-aside-splitter-w) / 2) 8px 4px;
-}
-
-@media (max-width: 840px) {
-  .prp-conversation__aside {
-    padding-right: 0; /* The stacked container already provides the right inset. */
-  }
-
-  .prp-conversation__aside-host--collapsed {
-    /* In the stacked layout the rail no longer has a dedicated grid track. */
-    max-width: var(--prp-aside-w);
-  }
-  .prp-conversation__aside-host--collapsed .prp-conversation__aside {
-    padding-inline: 8px;
-  }
 }

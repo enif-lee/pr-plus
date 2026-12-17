@@ -86,7 +86,7 @@ export function resolveAsideStorage(
   return null;
 }
 
-/** Aside column width in px (for --prp-aside-w CSS var; media queries can still collapse layout). */
+/** Preferred aside width in px; the grid caps it on narrow panels. */
 export function conversationAsideWidthPx(collapsed: unknown): number {
   return Boolean(collapsed) ? ASIDE_COLLAPSED_WIDTH : ASIDE_EXPANDED_WIDTH;
 }

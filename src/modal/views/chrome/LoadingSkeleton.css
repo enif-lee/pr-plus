@@ -234,7 +234,7 @@
 /* Conversation-shaped skeleton (main + aside cards) */
 .prp-skeleton-conversation {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) min(280px, 40%);
   gap: var(--prp-gap-stack);
   width: 100%;
   min-height: 0;
@@ -402,16 +402,6 @@
 
 
 @media (max-width: 840px) {
-  .prp-conversation__main,
-  .prp-conversation__aside {
-    overflow: visible;
-    max-height: none;
-  }
-  .prp-skeleton__grid,
-  .prp-skeleton-conversation {
-    grid-template-columns: 1fr;
-  }
-
   .prp-skeleton-diff {
     grid-template-columns: 1fr;
   }
