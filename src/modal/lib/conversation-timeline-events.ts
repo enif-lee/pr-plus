@@ -88,10 +88,14 @@ export function describeTimelineEvent(ev: any) {
       return ev.commitId
         ? [status('merged', 'merged'), t(' commit '), commit(shortSha(ev.commitId))]
         : [status('merged', 'merged'), t(' this pull request')];
-    case 'committed':
-      return ev.commitId
+    case 'committed': {
+      const parts = ev.commitId
         ? [t('added commit '), commit(shortSha(ev.commitId))]
         : [t('added a commit')];
+      const headline = String(ev.commitMessage || '').split(/[\r\n]/, 1)[0].trim();
+      if (headline) parts.push(title(headline));
+      return parts;
+    }
     case 'labeled':
       return ev.label?.name
         ? [t('added the '), label(ev.label.name, ev.label.color), t(' label')]

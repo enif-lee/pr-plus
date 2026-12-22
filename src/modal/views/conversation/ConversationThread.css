@@ -175,6 +175,11 @@
   pointer-events: auto;
   cursor: default;
 }
+[data-timeline-event='committed'] .prp-timeline-event__param--title {
+  /* Leave room for the badge's two 2px margins in narrow panels. */
+  box-sizing: border-box;
+  max-width: min(420px, 100% - 4px) !important;
+}
 .prp-timeline-event__param--title .prp-badge__text {
   display: block !important;
   max-width: 100%;

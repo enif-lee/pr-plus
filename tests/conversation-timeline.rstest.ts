@@ -16,6 +16,26 @@ import {
 import { timelineEventRailSegments } from '../src/modal/lib/conversation-virtual';
 
 describe('describeTimelineEvent', () => {
+  test('commits show only the full first line after the short SHA', () => {
+    const headline = 'fix: ' + '긴 제목'.repeat(50);
+    expect(describeTimelineEvent({
+      event: 'committed',
+      commitId: 'abcdef123456',
+      commitMessage: `${headline}\r\n\r\nbody`,
+    })).toEqual([
+      { type: 'text', text: 'added commit ' },
+      { type: 'commit', text: 'abcdef1' },
+      { type: 'title', text: headline },
+    ]);
+  });
+
+  test('an empty first line leaves the commit event unchanged', () => {
+    expect(describeTimelineEvent({
+      event: 'committed',
+      commitMessage: '  \nbody',
+    })).toEqual([{ type: 'text', text: 'added a commit' }]);
+  });
+
   test('renamed shows from → to with title tokens', () => {
     const parts = describeTimelineEvent({
       event: 'renamed',
