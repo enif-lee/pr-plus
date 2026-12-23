@@ -4,6 +4,7 @@ import {
   checksNeedElapsedTick,
   mergeBoxChecksHeadline,
 } from '@lib/checks';
+import { useT } from '@lib/locale-context';
 import { IconCircleSlash, IconDisclosure } from '@common/icons';
 import { CheckOutcomeIcon } from './ChecksSummary';
 
@@ -23,6 +24,7 @@ function GroupHeaderIcon({ outcome }: { outcome: string }) {
  * so elapsed duration advances (start-relative), not frozen at first paint.
  */
 export function MergeBoxChecks({ checks }: { checks: any }) {
+  const t = useT();
   const needsTick =
     typeof checksNeedElapsedTick === 'function'
       ? checksNeedElapsedTick(checks)
@@ -140,7 +142,12 @@ export function MergeBoxChecks({ checks }: { checks: any }) {
                           )}
                           {item.summary ? (
                             <span className="prp-merge-checks__item-summary prp-muted">
-                              {item.summary}
+                              {item.outcome === 'pending' &&
+                              ['queued', 'waiting', 'pending'].includes(
+                                item.status?.toLowerCase()
+                              )
+                                ? t('pending')
+                                : item.summary}
                             </span>
                           ) : null}
                         </div>

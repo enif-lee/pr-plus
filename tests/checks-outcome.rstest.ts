@@ -4,6 +4,7 @@
 import { describe, expect, test } from '@rstest/core';
 import {
   classifyCheckOutcome,
+  summarizeCheckCounts,
   buildMergeBoxCheckGroups,
   listCheckNamesByOutcome,
   formatCheckGroupTip,
@@ -25,9 +26,25 @@ describe('classifyCheckOutcome', () => {
     ).toBe('in_progress');
   });
 
-  test('check run queued / waiting → working', () => {
-    expect(classifyCheckOutcome({ status: 'queued' })).toBe('in_progress');
-    expect(classifyCheckOutcome({ status: 'waiting' })).toBe('in_progress');
+  test('waiting runs stay pending even when GitHub supplies a start time', () => {
+    const checkRuns = ['queued', 'waiting', 'pending'].map((status, id) => ({
+      id: id + 1,
+      name: status,
+      status,
+      startedAt: '2026-08-06T10:00:00.000Z',
+    }));
+    expect(checksNeedElapsedTick({ checkRuns })).toBe(false);
+    const checks = {
+      checkRuns: [...checkRuns, { id: 4, name: 'build', status: 'IN_PROGRESS' }],
+    };
+    expect(summarizeCheckCounts(checks)).toMatchObject({
+      pending: 3,
+      inProgress: 1,
+      state: 'pending',
+    });
+    const names = listCheckNamesByOutcome(checks);
+    expect(names.pending.sort()).toEqual(['pending', 'queued', 'waiting']);
+    expect(names.in_progress).toEqual(['build']);
   });
 
   test('check run requested without conclusion → expected', () => {

@@ -181,23 +181,15 @@ export function normalizeChecks(checks: any) {
   };
 }
 
-/**
- * True when a Check Run is actively working (spinner), not merely expected.
- * queued / waiting / in_progress → working; plain "pending" status → expected.
- */
+/** Only a running check gets a spinner and live elapsed time. */
 export function statusIsInProgress(item: any) {
-  const status = String(item?.status || '').toLowerCase();
-  return (
-    status === 'in_progress' ||
-    status === 'queued' ||
-    status === 'waiting'
-  );
+  return String(item?.status || '').toLowerCase() === 'in_progress';
 }
 
 /**
  * GitHub merge-box bucket for one check item.
- * - pending: expected / waiting for report (static yellow circle)
- * - in_progress: actively running / queued (spinning indicator)
+ * - pending: queued / waiting / expected (static yellow circle)
+ * - in_progress: actively running (spinning indicator)
  * @returns {'failure'|'pending'|'in_progress'|'skipped'|'success'}
  */
 export function classifyCheckOutcome(item: any) {
@@ -310,7 +302,7 @@ export function formatCheckSummary(item: any, nowMs: any) {
 
 /**
  * True when merge-box check UI should refresh elapsed every ~1s.
- * (Any in-progress / queued run or status with a start time.)
+ * (Any running check with a start time.)
  * @param {object|null|undefined} checks
  */
 export function checksNeedElapsedTick(checks: any) {
